@@ -1,0 +1,37 @@
+name: Dry Run 10s Video
+on:
+  workflow_dispatch: # لتشغيله يدوياً من GitHub
+
+jobs:
+  run-kaggle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+
+      - name: Install Kaggle CLI
+        run: pip install kaggle
+
+      - name: Setup Kaggle Credentials
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          mkdir -p ~/.kaggle
+          echo "{\"username\":\"$KAGGLE_USERNAME\",\"key\":\"$KAGGLE_KEY\"}" > ~/.kaggle/kaggle.json
+          chmod 600 ~/.kaggle/kaggle.json
+
+      - name: Push Kernel to Kaggle and Wait
+        run: |
+          kaggle kernels push -p kaggle_kernel/
+          kaggle kernels status your_username/kaggle_kernel | grep -q "COMPLETE" || (sleep 60 && kaggle kernels status your_username/kaggle_kernel)
+
+      - name: Download Output Video
+        run: |
+          kaggle kernels output your_username/kaggle_kernel -p ./output_video/
+          ls -la ./output_video/
