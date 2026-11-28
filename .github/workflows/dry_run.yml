@@ -1,6 +1,6 @@
 name: Dry Run 10s Video
 on:
-  workflow_dispatch: # لتشغيله يدوياً من GitHub
+  workflow_dispatch:
 
 jobs:
   run-kaggle:
@@ -15,23 +15,32 @@ jobs:
           python-version: '3.9'
 
       - name: Install Kaggle CLI
-        run: pip install kaggle
+        run: pip install --upgrade kaggle
 
       - name: Setup Kaggle Credentials
         env:
-          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         run: |
           mkdir -p ~/.kaggle
-          echo "{\"username\":\"$KAGGLE_USERNAME\",\"key\":\"$KAGGLE_KEY\"}" > ~/.kaggle/kaggle.json
-          chmod 600 ~/.kaggle/kaggle.json
+          echo "$KAGGLE_API_TOKEN" > ~/.kaggle/access_token
+          chmod 600 ~/.kaggle/access_token
 
-      - name: Push Kernel to Kaggle and Wait
+      - name: Push Kernel to Kaggle
         run: |
           kaggle kernels push -p kaggle_kernel/
-          kaggle kernels status your_username/kaggle_kernel | grep -q "COMPLETE" || (sleep 60 && kaggle kernels status your_username/kaggle_kernel)
+          
+      - name: Wait for Kaggle to finish
+        run: |
+          echo "Waiting for Kaggle kernel to complete..."
+          sleep 180
 
       - name: Download Output Video
         run: |
-          kaggle kernels output your_username/kaggle_kernel -p ./output_video/
+          kaggle kernels output youcefbenhamida/eye-simulator-dry-run -p ./output_video/
           ls -la ./output_video/
+
+      - name: Upload Video as Artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: rendered-video
+          path: ./output_video/dry_run_eyes.mp4
