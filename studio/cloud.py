@@ -157,18 +157,25 @@ def stage_publish(slug: str, *, privacy: str, publish_at: str | None,
         gh_annotation("error", "Publish", "no episode.mp4 to publish")
         return {"ok": False, "reason": "no episode"}
     if not yt.available():
+        diag = yt.diagnose()
         gh_annotation("warning", "Publish skipped",
                       "YouTube credentials are not visible to this run. Check that the "
                       "secrets are named YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / "
                       "YOUTUBE_REFRESH_TOKEN and that the job is not a fork PR.")
-        return {"ok": False, "reason": "youtube not configured", "episode": str(ep)}
+        return {"ok": False, "reason": "youtube not configured", "diagnose": diag,
+                "episode": str(ep)}
 
     project = STORE.load(slug)
     meta = yt.build_metadata(project, ep)
     log(f"publishing {ep.name} ({ep.stat().st_size / 1e6:.1f} MB) → privacy={privacy}")
-    result = yt.upload(ep, title=meta["title"], description=meta["description"],
-                       tags=meta["tags"], privacy=privacy, publish_at=publish_at,
-                       progress=lambda v, m: log(f"upload {v * 100:.0f}% {m}"))
+    try:
+        result = yt.upload(ep, title=meta["title"], description=meta["description"],
+                           tags=meta["tags"], privacy=privacy, publish_at=publish_at,
+                           progress=lambda v, m: log(f"upload {v * 100:.0f}% {m}"))
+    except yt.AuthError as exc:
+        # a failed refresh must name the failing step and the exact remedy
+        gh_annotation("error", f"YouTube auth: {exc.step}", f"{exc}\n\n→ {exc.hint}")
+        return {"ok": False, "reason": str(exc), **exc.as_dict()}
     log(f"published → {result.get('url')}")
     if meta.get("thumbnail") and Path(meta["thumbnail"]).exists():
         try:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -204,3 +205,56 @@ def test_registry_exposes_the_new_tools():
     assert {"wan_animate", "wan_video", "blender_mcp", "stable_audio"} <= slugs
     for integration in INTEGRATIONS:
         assert integration.status()["install_hint"] is not None
+
+
+# ---------------------------------------------------------------------------
+# YouTube auth: failures must name the step and the remedy, never leak a secret
+# ---------------------------------------------------------------------------
+def test_missing_youtube_config_names_the_missing_keys(monkeypatch):
+    for name in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    from studio.integrations import youtube as yt
+
+    diag = yt.diagnose()
+    assert diag["step"] == "config"
+    assert "YOUTUBE_CLIENT_ID" in diag["hint"]
+    assert diag["present"] == {"client_id": False, "client_secret": False, "refresh_token": False}
+
+
+def test_a_bad_refresh_token_maps_to_an_actionable_hint(monkeypatch):
+    """invalid_grant يعني: التوكن منتهٍ/مُبطَل — والرسالة يجب أن تقول ذلك وليس 401."""
+    from studio.integrations import youtube as yt
+
+    monkeypatch.setenv("YT_CLIENT_ID", "cid")
+    monkeypatch.setenv("YT_CLIENT_SECRET", "super-secret-client-secret")
+    monkeypatch.setenv("YT_REFRESH_TOKEN", "super-secret-refresh-token")
+
+    class FakeHTTP(urllib.error.HTTPError):
+        def __init__(self):
+            super().__init__("https://oauth2.googleapis.com/token", 400, "Bad Request", {}, None)
+
+        def read(self):
+            return b'{"error": "invalid_grant", "error_description": "Token has been expired or revoked."}'
+
+    monkeypatch.setattr(yt.urllib.request, "urlopen",
+                        lambda *a, **k: (_ for _ in ()).throw(FakeHTTP()))
+    diag = yt.diagnose()
+    assert diag["step"] == "token_refresh"
+    assert diag["http"] == 400
+    assert "invalid_grant" in diag["error"]
+    assert "--auth" in diag["hint"] or "Production" in diag["hint"]
+    blob = json.dumps(diag)
+    assert "super-secret-refresh-token" not in blob
+    assert "super-secret-client-secret" not in blob
+
+
+def test_network_failure_is_reported_as_network(monkeypatch):
+    from studio.integrations import youtube as yt
+
+    monkeypatch.setenv("YT_CLIENT_ID", "c")
+    monkeypatch.setenv("YT_CLIENT_SECRET", "s")
+    monkeypatch.setenv("YT_REFRESH_TOKEN", "r")
+    monkeypatch.setattr(yt.urllib.request, "urlopen",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("no route to host")))
+    diag = yt.diagnose()
+    assert diag["step"] == "network"
