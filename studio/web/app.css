@@ -239,3 +239,17 @@ details summary { cursor: pointer; color: var(--accent-2); font-size: .78rem; ma
 .picker select { min-width: 220px; }
 .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
 .empty b { display: block; font-size: 1.1rem; color: var(--ink); margin-bottom: 6px; }
+
+/* ---------------- assets + farm ---------------- */
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.asset-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.asset-card b { display: block; font-size: .86rem; margin-bottom: 4px; }
+.asset-card small { color: var(--muted); font-size: .72rem; line-height: 1.7; display: block; }
+.quality { font-family: var(--mono); font-size: .68rem; border-radius: 6px; padding: 1px 6px; background: #123322; color: #7ee2a8; border: 1px solid #24583a; }
+.coverage-bar { height: 8px; background: #1a2333; border-radius: 4px; overflow: hidden; margin: 8px 0; }
+.coverage-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent-3)); }
+.worker-row, .job-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: .78rem; }
+.worker-row:last-child, .job-row:last-child { border-bottom: 0; }
+.worker-row small, .job-row small { color: var(--muted); font-size: .7rem; display: block; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-inline-end: 6px; background: var(--muted); }
+.dot.idle { background: #4ade80; } .dot.busy { background: var(--accent-3); } .dot.offline { background: #6b7280; }
