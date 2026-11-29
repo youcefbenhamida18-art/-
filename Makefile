@@ -1,4 +1,4 @@
-.PHONY: install run test demo clean docker farm publish assets trailer kaggle-worker autopilot produce produce-kaggle regrade
+.PHONY: install run test demo clean docker farm publish assets trailer kaggle-worker autopilot produce produce-kaggle regrade characters
 
 install:
 	python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -28,6 +28,11 @@ publish:
 
 autopilot:
 	.venv/bin/python scripts/studio_autopilot.py $${PROJECT:-snow-moon-demo} --workers 2 --publish
+
+# download the rigged fight characters (MIT, three.js examples) + verify checksums
+# الأصول غير مرفوعة في git؛ هذا الأمر يجلبها ويطابق بصمة كل ملف
+characters:
+	.venv/bin/python scripts/fetch_assets.py
 
 # regenerate the machine-readable asset catalogue + verify the 10/10 gate
 assets:

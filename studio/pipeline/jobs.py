@@ -35,6 +35,9 @@ from . import audio, edit
 from .blender_jobs import build_blender_job_manifest
 from .npr import PreviewRenderer
 
+# الأنماط الدرامية التي تُخرَج بمحرّك القتال ثلاثي الأبعاد
+FIGHT_ACTIONS = {"duel", "flame_breath", "water_form"}
+
 JOBS_DIR = ROOT / "jobs"
 
 
@@ -201,6 +204,32 @@ def render_shot_job(project_slug: str, shot_id: str, *, renderer: str | None = N
                 fallback_reason = f"{type(exc).__name__}: {exc}"
                 MANAGER.log(job, f"Blender unavailable ({exc}); falling back to AniForge preview")
 
+        # ---- 2b. 3D fight (real rigged characters) --------------------
+        # محرّك القتال ثلاثي الأبعاد: شخصيات مُهيكلة حقيقية + كاميرا سينمائية.
+        # أي لقطة قتال تُصيَّر هنا افتراضياً لأنها تتفوّق على مقاطع القصاصات.
+        want_3d = (renderer_choice == "fight3d"
+                   or (renderer_choice == "aniforge_preview"
+                       and shot.get("action", "duel") in FIGHT_ACTIONS
+                       and project.get("engine", {}).get("fight3d", True)))
+        if not info and want_3d:
+            try:
+                from . import fight_shot
+
+                MANAGER.progress(job, 0.12, "render:fight3d")
+                res = fight_shot.build({}, project, shot, out,
+                                       frames=int(shot["frames"]),
+                                       width=int(shot.get("resolution", [1280, 720])[0]),
+                                       height=int(shot.get("resolution", [1280, 720])[1]),
+                                       fps=int(shot.get("fps", 24)),
+                                       seed=int(shot.get("seed", 7)),
+                                       progress=lambda v, m: MANAGER.progress(job, 0.12 + 0.55 * v, m))
+                info = dict(res)
+                MANAGER.log(job, f"fight3d: {res['frames']} frames in {res['seconds']}s "
+                                 f"({res['rigs'][0]} vs {res['rigs'][1]})")
+            except Exception as exc:  # noqa: BLE001
+                fallback_reason = f"fight3d: {type(exc).__name__}: {exc}"
+                MANAGER.log(job, f"fight3d unavailable ({exc}); using NPR preview")
+
         if not info:
             preview = PreviewRenderer(project, shot, out)
             with RENDER_LOCK:
@@ -226,7 +255,9 @@ def render_shot_job(project_slug: str, shot_id: str, *, renderer: str | None = N
                 MANAGER.log(job, f"AI pass skipped: {exc}")
 
         # ---- 3.5 enhancement stage (ink/bloom/flare/grain) ------------
-        if stage == "enhance" or project.get("engine", {}).get("enhance"):
+        if info.get("renderer") == "fight3d":
+            pass          # 3D frames already carry ink + grade per frame
+        elif stage == "enhance" or project.get("engine", {}).get("enhance"):
             try:
                 from .enhance import EnhanceSettings, enhance_video
 
