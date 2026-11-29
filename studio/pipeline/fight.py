@@ -39,14 +39,43 @@ BONE_ALIASES = {
     "l_shin": ("mixamorig:LeftLeg", "LeftLeg"),
     "r_thigh": ("mixamorig:RightUpLeg", "RightUpLeg"),
     "r_shin": ("mixamorig:RightLeg", "RightLeg"),
+    # VRM 1.0 (VRoid) rig — the anime models use these names. بلا هذه الأسماء
+    # يقف نموذج VRM في وضع T ولا يستجيب لأي حركة في المكتبة.
+    "vr_hips": ("J_Bip_C_Hips",),
+    "vr_spine": ("J_Bip_C_Spine",),
+    "vr_spine1": ("J_Bip_C_Chest",),
+    "vr_spine2": ("J_Bip_C_UpperChest",),
+    "vr_neck": ("J_Bip_C_Neck",),
+    "vr_head": ("J_Bip_C_Head",),
+    "vr_l_shoulder": ("J_Bip_L_Shoulder",),
+    "vr_l_arm": ("J_Bip_L_UpperArm",),
+    "vr_l_fore": ("J_Bip_L_LowerArm",),
+    "vr_l_hand": ("J_Bip_L_Hand",),
+    "vr_r_shoulder": ("J_Bip_R_Shoulder",),
+    "vr_r_arm": ("J_Bip_R_UpperArm",),
+    "vr_r_fore": ("J_Bip_R_LowerArm",),
+    "vr_r_hand": ("J_Bip_R_Hand",),
+    "vr_l_thigh": ("J_Bip_L_UpperLeg",),
+    "vr_l_shin": ("J_Bip_L_LowerLeg",),
+    "vr_r_thigh": ("J_Bip_R_UpperLeg",),
+    "vr_r_shin": ("J_Bip_R_LowerLeg",),
 }
 
 
 def resolve_bone(model, alias: str) -> int | None:
     """Map a friendly bone name to a node index for this particular model."""
     names = BONE_ALIASES.get(alias, (alias,))
+    # نفس العظمة في هيكل العائلة الأخرى (Mixamo ↔ VRM): الحركة المكتوبة لواحد
+    # تعمل على الآخر بدل أن يقف النموذج في وضع T
+    partner = {"r_": "vr_r_", "l_": "vr_l_", "spine": "vr_spine", "neck": "vr_neck",
+               "head": "vr_head", "hips": "vr_hips"}
+    extra: list[str] = []
+    for prefix, twin in partner.items():
+        if alias.startswith(prefix):
+            twin_alias = twin if not alias.startswith(("r_", "l_")) else twin + alias[2:]
+            extra += list(BONE_ALIASES.get(twin_alias, ()))
     for i, node in enumerate(model.nodes):
-        for n in names:
+        for n in names + tuple(extra):
             if node.name == n:
                 return i
     return None

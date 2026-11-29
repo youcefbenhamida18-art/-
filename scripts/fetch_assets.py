@@ -29,6 +29,15 @@ ASSETS = {
     "Xbot.glb": ("3805d73e7c9cecef16f69dd0b0f1ce649f69c653", 2930032, "خصم رشيق — 67 مفصلاً، 7 مقاطع"),
     "Michelle.glb": ("d5ff31b73e59aa33505e14922f93bbbbb045a1a2", 3276888, "الحليف — 65 مفصلاً، لوحة نحاسية"),
 }
+# نموذج أنمي VRM (VRoid) من أمثلة three-vrm — مادة MToon، وجه وعيون وشعر منفصلون.
+# يُجلب اختيارياً: النموذج عيّنة من pixiv/three-vrm، راجع شروط عيّنات VRoid قبل
+# النشر التجاري. الافتراضي يبقى الأصول MIT من three.js.
+ANIME = {
+    "Aoi.vrm": ("pixiv/three-vrm",
+                "packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm",
+                "8ee8717df1af676c4ab89c2344d5bcd907d039f9", 10776032),
+}
+
 API = "https://api.github.com/repos/mrdoob/three.js"
 LICENCE = ("MIT (three.js examples). Mixamo rigs, redistributed by three.js — "
            "free for commercial use under the three.js examples licence.")
@@ -80,10 +89,32 @@ def fetch(name: str, sha: str, size: int, force: bool = False) -> Path:
     return dest
 
 
+def fetch_anime(force: bool = False) -> Path | None:
+    """جلب نموذج الأنمي (VRM) من مستودع three-vrm عبر blob API."""
+    for name, (repo, path, sha, size) in ANIME.items():
+        dest = DEST / name
+        if dest.exists() and not force and blob_sha(dest) == sha:
+            print(f"  {name}: already present ({size / 1e6:.2f} MB)")
+            return dest
+        print(f"  {name}: downloading {size / 1e6:.2f} MB from {repo} …")
+        doc = _get(f"https://api.github.com/repos/{repo}/git/blobs/{sha}")
+        raw = base64.b64decode(doc["content"])
+        tmp = dest.with_suffix(".part")
+        tmp.write_bytes(raw)
+        if blob_sha(tmp) != sha or len(raw) != size:
+            raise SystemExit(f"{name}: checksum mismatch — refusing to install")
+        tmp.replace(dest)
+        print(f"  {name}: ok · sha256 {_sha256(dest)[:16]}")
+        return dest
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--verify", action="store_true", help="only verify what is on disk")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--with-anime", action="store_true",
+                    help="also fetch the VRM anime model (pixiv/three-vrm sample)")
     args = ap.parse_args()
 
     print(f"characters → {DEST}")
@@ -101,6 +132,12 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             print(f"  {name}: FAILED — {exc}")
             missing.append(name)
+
+    if args.with_anime and not args.verify:
+        try:
+            fetch_anime(force=args.force)
+        except Exception as exc:  # noqa: BLE001
+            print(f"  anime rig: FAILED — {exc} (optional: fights fall back to the MIT rigs)")
 
     if missing:
         print("\nmissing: " + ", ".join(missing))
