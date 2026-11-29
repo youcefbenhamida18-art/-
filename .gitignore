@@ -1,0 +1,15 @@
+# AniForge
+data/
+data-test/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+third_party/
+# generated media
+*.mp4
+*.wav
+*.png
+!studio/web/**/*.png
+# os
+.DS_Store
