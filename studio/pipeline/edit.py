@@ -224,3 +224,34 @@ def make_contact_sheet(clips: list[Path], dest: Path, cols: int = 3) -> Path:
         sheet.paste(t.resize((tw, th)), ((i % cols) * tw, (i // cols) * th))
     sheet.save(dest)
     return dest
+
+
+# ---------------------------------------------------------------------------
+# vertical Short cut (YouTube Shorts)
+# ---------------------------------------------------------------------------
+def make_vertical(src: Path, dest: Path, *, max_seconds: float = 45.0,
+                  start: float | None = None) -> dict:
+    """Crop the strongest window to 9:16 and trim it — a real Short, not a resized video.
+
+    A horizontal episode squeezed into a phone frame is unreadable, so this
+    centre-crops to 9:16 (losing the frame edges, keeping the fight) and trims to
+    ``max_seconds``. When ``start`` is None it takes the last third of the
+    episode, where the fight resolves.
+    """
+    import subprocess
+
+    import imageio_ffmpeg
+
+    src, dest = Path(src), Path(dest)
+    total = probe_duration(src)
+    length = max(3.0, min(max_seconds, total))
+    t0 = max(0.0, (total - length) / 2 if start is None else start)
+    ff = ffmpeg()
+    vf = ("crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=1080:1920:flags=lanczos,"
+          "setsar=1")
+    cmd = [ff, "-y", "-loglevel", "error", "-ss", f"{t0:.3f}", "-t", f"{length:.3f}",
+           "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
+           "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", str(dest)]
+    subprocess.run(cmd, check=True, capture_output=True)
+    return {"output": str(dest), "start": round(t0, 2), "seconds": round(length, 2),
+            "size": [1080, 1920]}

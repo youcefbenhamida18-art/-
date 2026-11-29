@@ -239,6 +239,9 @@ def main(argv: list[str] | None = None) -> int:
             backoff = 2.0
             job = hb.get("job")
             if not job:
+                claimed = api(args.hub, "/api/farm/jobs/claim", {"worker": worker_id}, timeout=120)
+                job = claimed.get("job")
+            if not job:
                 q = hb.get("queue", {})
                 print(f"[worker] idle · queue={q}", flush=True)
                 if args.once:

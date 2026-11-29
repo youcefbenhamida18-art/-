@@ -180,7 +180,7 @@ def system():
         "blender": shutil.which(os.environ.get("BLENDER_BIN", "blender") or "blender"),
         "goo": os.environ.get("GOO_ENGINE_BIN"),
         "farm_workers": len(HUB.workers),
-        "farm_queue": HUB.queue_depth(),
+        "farm_queue": HUB.queued_count(),
     }
 
 
@@ -516,7 +516,7 @@ def farm_enqueue(slug: str, body: FarmEnqueueIn):
     renderer = body.renderer or project.get("engine", {}).get("renderer", "aniforge_preview")
     jobs = [HUB.enqueue(slug, s["id"], s["code"], renderer=renderer, with_audio=body.with_audio,
                         priority=body.priority) for s in shots]
-    return {"enqueued": len(jobs), "jobs": [j.id for j in jobs], "queue": HUB.queue_depth()}
+    return {"enqueued": len(jobs), "jobs": [j.id for j in jobs], "queue": HUB.queued_count()}
 
 
 @app.post("/api/farm/workers/register")
@@ -534,6 +534,21 @@ def farm_heartbeat(worker_id: str, body: dict[str, Any] | None = None,
         return HUB.heartbeat(worker_id, body or {})
     except KeyError:
         raise HTTPException(404, "unknown worker — register again")
+
+
+@app.post("/api/farm/jobs/claim")
+def farm_claim(body: dict[str, Any] | None = None,
+               authorization: str | None = Header(default=None)):
+    """Worker asks for the next job it can actually render."""
+    _farm_guard(authorization)
+    worker_id = str((body or {}).get("worker") or "")
+    if not worker_id:
+        raise HTTPException(400, "worker id required")
+    try:
+        job = HUB.claim(worker_id)
+    except KeyError:
+        raise HTTPException(404, "unknown worker — register again")
+    return {"ok": True, "job": job.public() if job else None, "queue": HUB.queued_count()}
 
 
 @app.get("/api/farm/jobs/{job_id}/payload")

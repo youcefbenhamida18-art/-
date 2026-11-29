@@ -204,6 +204,54 @@ def render_shot_job(project_slug: str, shot_id: str, *, renderer: str | None = N
                 fallback_reason = f"{type(exc).__name__}: {exc}"
                 MANAGER.log(job, f"Blender unavailable ({exc}); falling back to AniForge preview")
 
+        # ---- 2a. Wan-Animate-2: حركة ممثّلة من فيديو قتال مرجعي ---------
+        # الطبقة الأعلى جودة: صورة الشخصية + فيديو القتال → أنيمي بنفس الأداء.
+        # تعمل فقط عند وجود endpoint أو CUDA؛ وإلا تُسجَّل الخطة وتُترك الطبقة
+        # التالية تتولّى المهمة — بلا فشل وبلا ادّعاء.
+        motion = None
+        if not info:
+            try:
+                from . import motion_sources
+
+                motion = motion_sources.pick(shot)
+                if motion.tier in ("choreography", "reference") and motion.kind == "video":
+                    from ..integrations import wan_animate
+
+                    state = wan_animate.available()
+                    want_animate = (project.get("engine", {}).get("animate", True)
+                                    and state["ok"])
+                    if want_animate:
+                        MANAGER.progress(job, 0.12, "render:wan-animate")
+                        ref = out / "reference_frame.png"
+                        ai = wan_animate.generate(
+                            out / "poster.png", motion.path, out / "animate.mp4",
+                            character=(project.get("characters") or [{}])[0].get("name", "the hero"),
+                            style=project.get("style", {}).get("preset", "Demon Slayer"),
+                            shot=shot, fps=int(shot.get("fps", 24)))
+                        (out / "animate_plan.json").write_text(
+                            json.dumps(ai, ensure_ascii=False, indent=2), encoding="utf-8")
+                        if ai.get("output"):
+                            info = {"renderer": "wan_animate", "video": ai["output"],
+                                    "frames": ai["plan"]["frames"], "fps": ai["plan"]["fps"],
+                                    "width": ai["plan"]["width"], "height": ai["plan"]["height"],
+                                    "motion_source": motion.as_dict()}
+                            MANAGER.log(job, f"wan-animate → {ai['output']}")
+                        else:
+                            fallback_reason = f"wan-animate: {ai.get('reason')}"
+                            MANAGER.log(job, f"wan-animate skipped ({ai.get('reason')})")
+                    else:
+                        MANAGER.log(job, f"wan-animate unavailable: {state['detail']}")
+                        (out / "animate_plan.json").write_text(json.dumps(
+                            {"plan": wan_animate.plan(out / "poster.png", motion.path,
+                                                      out / "animate.mp4",
+                                                      character="hero",
+                                                      style=project.get("style", {}).get("preset", ""),
+                                                      shot=shot), "note": state["detail"]},
+                            ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception as exc:  # noqa: BLE001
+                fallback_reason = f"motion: {type(exc).__name__}: {exc}"
+                MANAGER.log(job, f"motion source skipped: {exc}")
+
         # ---- 2b. 3D fight (real rigged characters) --------------------
         # محرّك القتال ثلاثي الأبعاد: شخصيات مُهيكلة حقيقية + كاميرا سينمائية.
         # أي لقطة قتال تُصيَّر هنا افتراضياً لأنها تتفوّق على مقاطع القصاصات.
@@ -311,6 +359,7 @@ def render_shot_job(project_slug: str, shot_id: str, *, renderer: str | None = N
             },
             "voice": {k: v for k, v in voice_info.items() if k != "visemes"} | {"visemes": len(voice_info.get("visemes", []))},
             "ai": ai_result,
+            "motion_source": (info or {}).get("motion_source"),
             "fallback_reason": fallback_reason,
             "at": time.time(),
             "job": job.id,

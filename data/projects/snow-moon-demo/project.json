@@ -196,9 +196,10 @@
               "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
             }
           },
-          "fallback_reason": "",
-          "at": 1795962674.379715,
-          "job": "farm_102867_SH001"
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795987677.5169659,
+          "job": "farm_106303_SH001"
         }
       },
       "job_ids": [
@@ -279,9 +280,10 @@
               "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
             }
           },
-          "fallback_reason": "",
-          "at": 1795962660.049156,
-          "job": "farm_102868_SH002"
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795987664.607253,
+          "job": "farm_106304_SH002"
         }
       },
       "job_ids": [
@@ -357,9 +359,10 @@
               "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
             }
           },
-          "fallback_reason": "",
-          "at": 1795962812.263403,
-          "job": "farm_102868_SH003"
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795987834.1428397,
+          "job": "farm_106304_SH003"
         }
       },
       "job_ids": [
@@ -439,9 +442,10 @@
               "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
             }
           },
-          "fallback_reason": "",
-          "at": 1795962826.1415367,
-          "job": "farm_102867_SH004"
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795987845.3041587,
+          "job": "farm_106303_SH004"
         }
       },
       "job_ids": [
@@ -518,9 +522,10 @@
               "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
             }
           },
-          "fallback_reason": "",
-          "at": 1795962976.7176523,
-          "job": "farm_102868_SH005"
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795988012.0645132,
+          "job": "farm_106304_SH005"
         }
       },
       "job_ids": [
@@ -596,9 +601,10 @@
               "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
             }
           },
-          "fallback_reason": "",
-          "at": 1795962985.5379438,
-          "job": "farm_102867_SH006"
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795988014.5410023,
+          "job": "farm_106303_SH006"
         }
       },
       "job_ids": [
@@ -674,9 +680,10 @@
               "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
             }
           },
-          "fallback_reason": "",
-          "at": 1795963141.637849,
-          "job": "farm_102868_SH007"
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795988184.5307062,
+          "job": "farm_106304_SH007"
         }
       },
       "job_ids": [
@@ -752,9 +759,10 @@
               "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
             }
           },
-          "fallback_reason": "",
-          "at": 1795963138.3075292,
-          "job": "farm_102867_SH008"
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795988175.0037532,
+          "job": "farm_106303_SH008"
         }
       },
       "job_ids": [
@@ -770,7 +778,7 @@
   },
   "integrations": {},
   "created_at": 1795949240.2106543,
-  "updated_at": 1795963206.955664,
+  "updated_at": 1795988250.2223,
   "plan": {
     "seed": 1977136038,
     "style": "demon_slayer_night",
@@ -805,10 +813,10 @@
     "episode": {
       "path": "/home/user/-/data/projects/snow-moon-demo/renders/episode.mp4",
       "duration_s": 20.07,
-      "mb": 15.01,
+      "mb": 14.33,
       "graded": true,
       "url": "/media/snow-moon-demo/renders/episode.mp4",
-      "at": 1795963206.9556577
+      "at": 1795988250.2222931
     }
   }
 }

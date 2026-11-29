@@ -11,7 +11,9 @@ __pycache__/
 .pytest_cache/
 third_party/
 # runtime state (generated, never commit)
-farm/
+# runtime farm state — anchored! a bare `farm/` also matched studio/farm/ and
+# silently deleted the hub package from every commit.
+/farm/
 assets/index.json
 assets/characters/
 assets/hdri/
