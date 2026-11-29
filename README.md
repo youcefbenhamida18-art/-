@@ -1,0 +1,165 @@
+# AniForge 3D Studio — استوديو أنمي ثلاثي الأبعاد متكامل
+
+> **هدف المشروع:** استوديو واحد يعمل على جهازك (أو GPU سحابي) يحوّل فكرة مكتوبة بالعربية إلى
+> حلقة أنمي 3D بمستوى إخراجي طموح (مرجع الجودة: *Demon Slayer / Kimetsu no Yaiba*):
+> إخراج → شخصيات → تحريك → تصيير NPR → فيديو AI → صوت ومزامنة شفاه → مونتاج وتصدير.
+
+هذا المستودع ليس «واجهة تجريبية»: **يعمل فعلياً من أول أمر** بدون GPU وبدون أي أداة خارجية،
+ثم **يترقّى تلقائياً** إلى Blender / Goo Engine / Index-AniSora / ComfyUI / LatentSync / Piper / Kitsu
+بمجرد تثبيتها — لأن كل تكامل له *مُتحقِّق حقيقي* (probe) و*بديل مدمج* يشتغل دائماً.
+
+**ماذا يوجد جاهزاً الآن؟** ← [`docs/TRUTH.md`](docs/TRUTH.md) (حدود النسخة بصدق) ·
+[`docs/PIPELINE.md`](docs/PIPELINE.md) (خط الإنتاج بالتفصيل) ·
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (للمطوّر)
+
+<video src="docs/demo/episode.mp4" controls width="720"></video>
+
+![storyboard](docs/demo/storyboard.png)
+
+> أعلى: حلقة تجريبية 20 ثانية (8 لقطات) أنتجها `scripts/render_farm.py` بالكامل داخل هذا المستودع:
+> إخراج → شخصيات → تصيير NPR → حوار (صوت Formant + visemes) → موسيقى → مونتاج بانتقالات.
+> لا GPU، ولا أداة خارجية.
+
+---
+
+## 1) التشغيل في 3 أوامر
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m studio.server          # → http://localhost:8000
+.venv/bin/python scripts/demo_episode.py   # حلقة تجريبية كاملة (اختياري)
+```
+
+يفتح الاستوديو على `0.0.0.0:8000` (يعمل داخل المعاينة السحابية أيضاً)، والبيانات كلها في `data/projects/<slug>/`.
+
+```bash
+pytest -q        # 27 اختباراً: المُخرج، التخزين، كل أسلوب بصري، الصوت، الحزمة، الـ API
+```
+
+---
+
+## 2) ماذا يوجد داخل الاستوديو؟
+
+| الطبقة | الملف | الوظيفة |
+|---|---|---|
+| **المخرج** | `studio/core/director.py` | يقرأ الفكرة العربية/الإنجليزية ويستخرج: الأسلوب، الشخصيات وأسماءها، بيت درامي لكل لقطة (beat sheet)، حجم اللقطة، حركة الكاميرا، الـ seed، الحوار، ملاحظات الاستمرارية، قائمة تنفيذ. بدون شبكة، deterministic. |
+| **البيانات** | `studio/core/models.py` · `store.py` | 7 أطقم ألوان/إضاءة إنتاجية (Night Battle, Infinity Castle, Sunset Duel, Wisteria, Snow, Taisho Neon, Shonen Dawn) + مشروع/لقطة/شخصية + تخزين ذرّي على القرص. |
+| **مُصيّر المعاينة** | `studio/pipeline/npr.py` | محرك NPR حقيقي مكتوب من الصفر: cel-shading، خطوط حبر، rim light، ضباب حجمي، جزيئات (ثلج/زهور/شرر)، إطارات تأثير (impact frames)، تدرّج لوني، grain، chromatic aberration، letterbox 2.39:1. ~0.5s/إطار على CPU. |
+| **محرك المهام** | `studio/pipeline/jobs.py` | مزرعة تصيير: لقطة = (صوت → تصيير → تمريرة AI → مزج) مع تقدّم حي وسجل وأخطاء صريحة و fallback موثّق. |
+| **المونتاج** | `studio/pipeline/edit.py` | ffmpeg: مزج الصوت مع ducking، تكوين بطاقات عناوين عربية، انتقالات xfade، تجميع الحلقة + موسيقى. |
+| **الصوت** | `studio/pipeline/audio.py` | 3 خلفيات TTS (Piper → espeak-ng → **مُركّب formant مدمج**)، visemes متوافقة مع Rhubarb، وموسيقى تصويرية إجرائية (taiko + drone + stingers). |
+| **Blender** | `studio/blender/build_scene.py` | يبني **ملف .blend لكل لقطة**: Node Group باسم `ANF_Toon` (Shader-to-RGB + ramp متدرّج)، جسم متناسب + هيوري + كاتانا + عيون إجرائية (قزحية/عروق/بؤبؤ شقّي)، هيكل Rigify، كاميرا مُفتَّحة لكل حركة، إضاءة مفتاح/rim/fill بمعدلات الأسلوب، ضباب، Freestyle، و passes: beauty/depth/normal/mist/lineart + تصدير FBX/glTF. |
+| **إضافة Blender** | `studio/blender/aniforge_addon/` | لوحة داخل Blender: تطبيق Cel Style بنقرة، outline، حركات كاميرا، تصدير حزمة AI (prompt + motion score + passes). |
+| **الواجهة** | `studio/web/` | استوديو عربي RTL: شاشة مخرج، لوحة لقطات، طاقم شخصيات، خط إنتاج، مونتاج، محرك، ومؤشر مهام حي. |
+
+---
+
+## 3) المشاريع مفتوحة المصدر التي دُمجت (وحالة كل واحد)
+
+كلها مسجّلة في `studio/integrations/registry.py` مع: الرابط، الرخصة، صلاحية الاستخدام التجاري،
+خطوات التثبيت، متغيّرات البيئة، **وفحص حقيقي** يحدد إن كانت مثبّتة الآن أم لا (بدون تظاهر).
+
+| الأداة | الرخصة | الدور في الاستوديو | كيف تُفعّل |
+|---|---|---|---|
+| **[bilibili/Index-AniSora](https://github.com/bilibili/Index-anisora)** V3.1 | Apache-2.0 | توليد حركة image-to-video بأسلوب أنمي (motion 2.0–4.0) | `ANISORA_HOME` أو `ANISORA_API` أو `ANISORA_CMD` |
+| **[Blender](https://www.blender.org)** headless | GPL | بناء المشهد والتصيير + passes للتحكم | `BLENDER_BIN` |
+| **[Goo Engine](https://github.com/dillongoostudios/goo-engine)** | GPL | NPR fork: نودات Cel و Light Groups | `GOO_ENGINE_BIN` |
+| **[ComfyUI](https://github.com/comfyanonymous/ComfyUI)** + AnimateDiff | GPL | بديل/مُسرّع: workflow جاهز يُرسل عبر HTTP | `COMFYUI_URL` |
+| **[Rigify](https://docs.blender.org/manual/en/latest/addons/rigging/rigify/)** / MMD Tools | GPL | هيكل عظمي بشري وتوافق VRM/PMX | مدمج مع Blender |
+| **[Piper](https://github.com/rhasspy/piper)** TTS | GPL / لكل صوت | تعليق صوتي عصبي على CPU | `data/voices/<speaker>.onnx` |
+| **[LatentSync](https://github.com/bytedance/LatentSync)** / [MuseTalk](https://github.com/TMElyralab/MuseTalk) | Apache-2.0 / MIT | مزامنة الشفاه بالبكسل | `LATENTSYNC_HOME` / `MUSETALK_HOME` |
+| **[Rhubarb](https://github.com/DanielSWolf/rhubarb-lip-sync)** format | MIT | مسار visemes موحّد للفم | تصدير JSON تلقائي |
+| **[CGWire Kitsu/Zou](https://github.com/cgwire/kitsu)** | AGPL | إدارة إنتاج ونشر versions | `KITSU_URL/LOGIN/PASSWORD` |
+| **[Ollama](https://github.com/ollama/ollama)** (اختياري) | MIT | تخطيط أدق للفكرة عبر LLM محلي | `LLM_BASE_URL` |
+| **[VRM4U](https://github.com/ruyo/VRM4U)** + MooaToon (مسار UE) | MIT / UE EULA | مسار احترافي بديل داخل Unreal | تصدير FBX/glTF جاهز |
+
+> ⚠️ **ملاحظات ترخيص مهمة للاستخدام التجاري:** UTS (Universal Toon Shader) مجاني لغير التجاري فقط،
+> وWav2Lip غير مسموح تجارياً، ونموذج XTTS v2 بترخيص CPML غير تجاري. الاستوديو يفضّل LatentSync/MuseTalk
+> و Piper/StyleTTS2/Kokoro بدلاً منها، ويعرض الترخيص بجانب كل أداة في واجهة «خط الإنتاج».
+
+---
+
+## 4) المسارات الخمسة للتصيير
+
+اختر من تبويب **المحرك**:
+
+| Renderer | ينتج ماذا | يحتاج |
+|---|---|---|
+| `aniforge_preview` | MP4 كامل بجودة NPR 1280×720 مع صوت وموسيقى | لا شيء (CPU) |
+| `blender` | `.blend` لكل لقطة → صور/فيديو عبر Blender CLI + all passes | Blender |
+| `goo_engine` | نفس المسار بمحرك Goo (Cel + Light Groups) | Goo Engine |
+| `anisora` | إطار مفتاحي → AniSora I2V → MP4 | GPU + أوزان V3.1 |
+| `comfyui` | إطار مفتاحي → workflow AnimateDiff/ControlNet | ComfyUI |
+
+إن نقصت أداة، يسجّل سجل المهمة السبب **وينتقل تلقائياً** إلى `aniforge_preview` — لا يفشل المشروع.
+
+---
+
+## 5) الأوامر المفيدة
+
+```bash
+# حزمة Blender لكل لقطة (manifest + أمر التشغيل)
+curl -X POST localhost:8000/api/projects/snow-moon-demo/shots/<shot_id>/blender-package
+
+# تشغيل Blender يدوياً على مشروع كامل
+blender -b -P studio/blender/build_scene.py -- \
+  --project data/projects/snow-moon-demo --out data/projects/snow-moon-demo/blender
+
+# توليد صوت شخصية + visemes
+curl -X POST localhost:8000/api/projects/snow-moon-demo/shots/<shot_id>/voice
+
+# واجهة الأكواد التفاعلية
+open http://localhost:8000/api/docs
+```
+
+متغيّرات البيئة الرئيسية: `ANIFORGE_HOME` (مجلد البيانات) · `PORT`/`HOST` · `FFMPEG_BIN` ·
+`BLENDER_BIN` · `GOO_ENGINE_BIN` · `ANISORA_HOME` · `ANISORA_API` · `COMFYUI_URL` ·
+`LATENTSYNC_HOME` · `KITSU_URL`.
+
+---
+
+## 6) Kaggle / سحابة GPU
+
+`kaggle_kernel/` الأصلي بقي كما هو. لتشغيل التصيير على Kaggle (GPU مجاني):
+
+```bash
+pip install -r requirements.txt
+python -m studio.server &            # الواجهة
+python scripts/demo_episode.py       # أو استدعِ API
+# حزمة Blender: nزّل blender من download.blender.org ثم:
+export BLENDER_BIN=./blender-4.2-linux-x64/blender
+```
+
+أوزان AniSora (Apache-2.0) من HuggingFace/ModelScope، ثم `export ANISORA_HOME=…`.
+
+---
+
+## 7) ما هو حقيقي وما هو حدود النسخة الحالية (بصدق)
+
+**حقيقي ومُختبر:** التخطيط الإخراجي، المُصيّر NPR بالكامل، الصوت (3 خلفيات) والـ visemes،
+الموسيقى الإجرائية، المزج والتجميع، بناء حزم/ملفات Blender، الرجستري والـ API والواجهة — كلها تعمل الآن.
+
+**يحتاج تثبيتاً خارجياً:** AniSora و ComfyUI و Goo وLatentSync وKitsu — الاستوديو يجهّز الأوامر
+والمدخلات ويتحقق من وجودها، ولا يدّعي نتائجها إن لم تكن مثبتة.
+
+**حدود موضوعية:** إخراج بمستوى Demon Slayer في الإنتاج الحقيقي = فريق + ميزانية (Ufotable تستخدم
+3D للإضاءة والخلفيات ثم ترسم فوقها). هذا الاستوديو يوفّر *خط الإنتاج الرقمي الكامل* ويجعل كل خطوة
+قابلة للتحكم والتبديل بأدوات احترافية — والجودة النهائية تعتمد على الأصول (VRM/MetaHuman) والأوزان
+التي تُثبّتها. لا توجد أداة واحدة في العالم تنتج حلقة كاملة بهذه الجودة بضغطة زر.
+
+---
+
+## 8) بنية المستودع
+
+```
+studio/            الاستوديو الكامل (Python + FastAPI + ويب بدون build)
+  core/            المخرج + النماذج + التخزين
+  pipeline/        npr (المُصيّر) · audio · edit · jobs · blender_jobs
+  integrations/    anisora · blender_runner · comfyui · lipsync · kitsu · registry
+  blender/         build_scene.py · aniforge_addon/
+  web/             index.html · app.css · app.js
+scripts/           demo_episode.py
+tests/             27 اختباراً
+blender_script.py  سكربت العيون الأصلي (بقي كما هو — أُعيد استخدام شيدره داخل الاستوديو)
+kaggle_kernel/     نواة Kaggle الأصلية
+```
