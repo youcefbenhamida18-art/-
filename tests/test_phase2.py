@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
 
 from studio.assets import library as asset_lib          # noqa: E402
 from studio.integrations import demo_vid_mcp, youtube  # noqa: E402
@@ -249,3 +250,114 @@ def test_demo_vid_available_detects_configured_url(monkeypatch):
     monkeypatch.delenv("DEMO_VID_MCP_CMD", raising=False)
     monkeypatch.setenv("DEMO_VID_MCP_URL", "http://127.0.0.1:11134/mcp")
     assert demo_vid_mcp.available() is True
+
+
+# ---------------------------------------------------------------------------
+# enhancement stage (the "does it look drawn" layer)
+# ---------------------------------------------------------------------------
+def _flat_frame(w=160, h=90, sky=(0.05, 0.09, 0.14), glow=None):
+    import numpy as np
+    from PIL import Image
+
+    arr = np.zeros((h, w, 3), dtype=np.float32)
+    arr[:, :] = sky
+    arr[int(h * 0.55):int(h * 0.62), :] = (0.85, 0.85, 0.9)   # a hard horizon line
+    if glow:
+        yy, xx = np.mgrid[0:h, 0:w]
+        r = np.sqrt((xx - w * 0.6) ** 2 + (yy - h * 0.4) ** 2)
+        mask = np.clip(1 - r / (w * 0.12), 0, 1)[..., None]
+        arr = np.clip(arr + mask * np.array(glow, dtype=np.float32), 0, 1)
+    return Image.fromarray((arr * 255).astype("uint8"), "RGB")
+
+
+def test_enhance_never_clips_the_flame_to_white():
+    """Regression: the bloom pass used to blow a bright core to a flat white blob."""
+    import numpy as np
+
+    from studio.pipeline.enhance import EnhanceSettings, enhance
+
+    img = _flat_frame(glow=(0.9, 0.75, 0.5))
+    out = np.asarray(enhance(img, EnhanceSettings.from_config({"preset": "cinematic_anime"})), dtype=np.float32)
+    blown = (out.min(axis=2) > 250).mean()
+    assert blown < 0.02, f"{blown:.1%} of the frame is clipped white"
+
+    raw = np.asarray(img, dtype=np.float32)
+    # structure must survive: the bright core keeps variation, not a flat plate
+    core = out[:, :, 1] > out[:, :, 1].max() * 0.9
+    assert out[:, :, 1][core].std() > 1.0
+    assert raw[:, :, 1].max() > 0
+
+
+def test_enhance_keeps_dark_skies_clean():
+    import numpy as np
+
+    from studio.pipeline.enhance import EnhanceSettings, enhance
+
+    img = _flat_frame()
+    out = np.asarray(enhance(img, EnhanceSettings.from_config({"preset": "cinematic_anime"})), dtype=np.float32)
+    sky = out[: int(out.shape[0] * 0.35)]
+    assert sky.mean() > 4, "enhancement crushed the night sky to black"
+    assert sky.std() < 24, "grain/noise is visible in the sky (dirty shadows)"
+
+
+def test_enhancement_presets_are_ordered_by_strength():
+    from studio.pipeline.enhance import EnhanceSettings
+
+    subtle = EnhanceSettings.from_config({"preset": "subtle"})
+    cine = EnhanceSettings.from_config({"preset": "cinematic_anime"})
+    for field in ("ink", "bloom", "flare", "grain", "vignette"):
+        assert getattr(subtle, field) < getattr(cine, field), field
+
+
+# ---------------------------------------------------------------------------
+# Kaggle Blender export
+# ---------------------------------------------------------------------------
+def test_kaggle_export_writes_a_runnable_blender_job(tmp_path):
+    import ast
+
+    from studio.core.store import STORE
+    from studio.pipeline.kaggle_export import build_job
+
+    project = STORE.load("snow-moon-demo")
+    shot = project["shots"][0]
+    cfg = build_job(project, shot, tmp_path)
+
+    for name in ("scene.py", "render_frames.py", "render.sh", "job.json", "materials.json"):
+        assert (tmp_path / name).exists(), name
+    ast.parse((tmp_path / "scene.py").read_text())          # generated code must parse
+    ast.parse((tmp_path / "render_frames.py").read_text())
+    assert (tmp_path / "render.sh").stat().st_mode & 0o111
+
+    assert cfg["frames"] == shot["frames"]
+    assert cfg["resolution"] == list(shot["resolution"])
+    assert cfg["shot"]["lens"] == float(shot["camera"]["focal_mm"])
+    assert cfg["cast"], "no cast exported"
+    scene = (tmp_path / "scene.py").read_text()
+    assert "BLENDER_EEVEE_NEXT" in scene and "ShaderNodeShaderToRGB" in scene
+
+
+def test_kaggle_dataset_slug_is_valid():
+    from studio.integrations import kaggle_run
+
+    slug = kaggle_run.dataset_slug("snow-moon-demo")
+    assert "/" in slug
+    assert slug == slug.lower()
+    assert " " not in slug and "_" not in slug
+
+
+# ---------------------------------------------------------------------------
+# production QA metrics
+# ---------------------------------------------------------------------------
+def test_qa_report_scores_the_real_episode():
+    from pathlib import Path
+
+    from scripts.produce_episode import qa_report
+
+    episode = Path("data/projects/snow-moon-demo/renders/episode.mp4")
+    if not episode.exists():
+        pytest.skip("no rendered episode in this checkout")
+    report = qa_report("snow-moon-demo")
+    assert report["ok"] is True
+    assert report["score"] >= 70
+    assert len(report["checks"]) == 7
+    assert (Path("data/projects/snow-moon-demo/renders") / "qa_sheet.png").exists()

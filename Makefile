@@ -1,4 +1,4 @@
-.PHONY: install run test demo clean docker farm publish assets trailer kaggle-worker autopilot
+.PHONY: install run test demo clean docker farm publish assets trailer kaggle-worker autopilot produce produce-kaggle regrade
 
 install:
 	python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -40,6 +40,19 @@ yt-auth:
 trailer:
 	curl -s -X POST localhost:8000/api/projects/$${PROJECT:-snow-moon-demo}/trailer \
 		-H 'Content-Type: application/json' -d '{"base_url":"http://localhost:8000"}' | head -40
+
+# full quality pass: render → enhance → assemble → grade → 2× upscale → QA
+produce:
+	.venv/bin/python scripts/produce_episode.py $${PROJECT:-snow-moon-demo} --shot-seconds 3.0 --workers 2 --upscale 2
+
+# render the same shots on Kaggle's T4s (needs .env credentials)
+produce-kaggle:
+	.venv/bin/python scripts/kaggle_go.py --check
+	.venv/bin/python scripts/produce_episode.py $${PROJECT:-snow-moon-demo} --via kaggle
+
+# re-grade the existing master without re-rendering (~2 min)
+regrade:
+	.venv/bin/python scripts/produce_episode.py $${PROJECT:-snow-moon-demo} --regrade-only
 
 clean:
 	rm -rf data-test .pytest_cache farm
