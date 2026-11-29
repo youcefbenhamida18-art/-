@@ -235,6 +235,31 @@ def test_lunge_is_a_burst_not_a_drift():
     assert far < peak - 0.3, "and must relax again afterwards"
 
 
+@needs_assets
+def test_hit_stop_slows_time_only_after_an_impact_and_never_rewinds():
+    """توقّف الضربة: الزمن يتباطأ عند الاصطدام، ولا يعود للخلف أبداً."""
+    cfg = scene3d.SceneConfig(width=48, height=27, frames=48, enhance=None, hit_stop_frames=2.2)
+    fighters = [
+        scene3d.Fighter(SOLDIER, "hero", position=(-1.2, 0, 0), yaw=90, move="slash_combo"),
+        scene3d.Fighter(XBOX, "rival", position=(1.2, 0, 0), yaw=-90, move="dodge_counter"),
+    ]
+    r = scene3d.FightRenderer(cfg, fighters)
+    raw = [i / 47 for i in range(48)]
+    adj = [r._hit_stop(p) for p in raw]
+    assert all(adj[i] <= adj[i + 1] + 1e-9 for i in range(len(adj) - 1)), "time never runs backwards"
+    lag = [a - b for a, b in zip(raw, adj)]
+    assert max(lag) > 0.01, "the impact must slow time down"
+    # away from the impacts the timeline is untouched
+    assert abs(lag[0]) < 1e-9 and abs(lag[-1]) < 1e-9
+
+
+def test_hit_stop_can_be_switched_off():
+    cfg = scene3d.SceneConfig(width=48, height=27, frames=24, enhance=None, hit_stop_frames=0.0)
+    r = scene3d.FightRenderer(cfg, [])
+    for p in (0.1, 0.5, 0.9):
+        assert r._hit_stop(p) == p
+
+
 # ---------------------------------------------------------------------------
 # shot builder
 # ---------------------------------------------------------------------------
@@ -314,5 +339,9 @@ def test_every_camera_size_has_a_framing_budget():
     for size, table in fight_shot.SHOT_TABLE.items():
         assert table["dist"] > 0 and table["spread"] > 0, size
         # a closer shot must place the fighters closer together and the camera nearer
-    assert fight_shot.SHOT_TABLE["extreme_close"]["dist"] < fight_shot.SHOT_TABLE["wide"]["dist"]
+    # a close shot is a *longer lens* at a longer distance, not a camera in the
+    # actor's face: the tighter the framing, the smaller the field of view
+    assert fight_shot.SHOT_TABLE["extreme_close"]["fov"] < fight_shot.SHOT_TABLE["wide"].get("fov", 38.0)
+    assert fight_shot.SHOT_TABLE["close"]["fov"] < 38.0
+    assert fight_shot.SHOT_TABLE["extreme_close"]["dist"] > fight_shot.SHOT_TABLE["medium"]["dist"]
     assert fight_shot.SHOT_TABLE["extreme_close"]["spread"] < fight_shot.SHOT_TABLE["wide"]["spread"]

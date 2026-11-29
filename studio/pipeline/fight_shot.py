@@ -92,9 +92,18 @@ SHOT_TABLE = {
     "wide":         dict(dist=7.0, spread=1.70, height=1.16, advance=0.80),
     "medium":       dict(dist=5.5, spread=1.35, height=1.18, advance=0.70),
     "over_shoulder": dict(dist=4.2, spread=1.10, height=1.24, advance=0.55),
-    "close":        dict(dist=3.3, spread=0.95, height=1.30, advance=0.42),
-    "extreme_close": dict(dist=2.6, spread=0.85, height=1.34, advance=0.35),
+    "close":        dict(dist=8.0, spread=1.10, height=1.30, advance=0.45, aim=1.30, fov=26.0),
+    "extreme_close": dict(dist=9.0, spread=1.00, height=1.32, advance=0.38, aim=1.32, fov=22.0),
 }
+
+# تنويع الإخراج: لكل لقطة مزيج حركات واتجاه كاميرا وموضع قمر مختلف، وإلا بدت
+# الحلقة كلها لقطة واحدة مكررة. الفهرسة ثابتة (crc32) فالنتيجة قابلة للتكرار.
+VARIANTS = (
+    dict(moves=("slash_combo", "block_hit"), orbit_sign=1.0, moon=(0.80, 0.14)),
+    dict(moves=("lunge_thrust", "dodge_counter"), orbit_sign=-1.0, moon=(0.18, 0.20)),
+    dict(moves=("slash_combo", "dodge_counter"), orbit_sign=1.0, moon=(0.62, 0.09)),
+    dict(moves=("lunge_thrust", "block_hit"), orbit_sign=-1.0, moon=(0.34, 0.13)),
+)
 
 RIVAL_PALETTE = (0.86, 0.90, 1.00)
 
@@ -109,7 +118,10 @@ def build(scene: dict[str, Any], project: dict[str, Any], shot: dict[str, Any],
     cam_cfg = CAMERA_BY_MOVE.get(move, CAMERA_BY_MOVE["push_in"])
     table = SHOT_TABLE.get(size, SHOT_TABLE["medium"])
     action = shot.get("action", "duel")
-    hero_move, rival_move = BEAT_TO_MOVES.get(action, ("slash_combo", "block_hit"))
+    seq = int(shot.get("index", 0))
+    variant = VARIANTS[seq % len(VARIANTS)]
+    hero_move, rival_move = (variant["moves"] if action in ("duel", "flame_breath", "water_form")
+                             else BEAT_TO_MOVES.get(action, ("slash_combo", "block_hit")))
     duel = action in ("duel", "flame_breath", "water_form")
 
     first, second = pick_rigs(shot, project)
@@ -125,8 +137,13 @@ def build(scene: dict[str, Any], project: dict[str, Any], shot: dict[str, Any],
         frames=frames or int(shot.get("frames") or 48),
         seed=seed if seed is not None else int(shot.get("seed") or 7),
         camera_dist=table["dist"],
+        aim_y=table.get("aim", 1.24),
+        fov=table.get("fov", 38.0),
+        moon_x=variant["moon"][0], moon_y=variant["moon"][1],
+        hit_stop_frames=2.2 if duel else 0.0,
         camera_height=table["height"],
-        dolly=cam_cfg["dolly"], orbit=cam_cfg["orbit"], handheld=cam_cfg["handheld"],
+        dolly=cam_cfg["dolly"], orbit=cam_cfg["orbit"] * variant["orbit_sign"],
+        handheld=cam_cfg["handheld"],
         enhance=EnhanceSettings.from_config(
             (project.get("engine", {}).get("enhance") or {"preset": "cinematic_anime"})),
     )
@@ -176,7 +193,8 @@ def build(scene: dict[str, Any], project: dict[str, Any], shot: dict[str, Any],
         "seconds": round(time.time() - t0, 1),
         "video": str(video), "poster": str(poster),
         "rigs": [first, second], "moves": [hero_move, rival_move],
-        "camera": {"size": size, "move": move, **cam_cfg},
+        "camera": {"size": size, "move": move, **cam_cfg, "orbit_signed": cam_cfg["orbit"] * variant["orbit_sign"],
+                   "moon": variant["moon"]},
         "choreography": {"advance": advance, "hero_lunge": hero_lunge,
                          "rival_lunge": rival_lunge, "spread": table["spread"]},
         "impact_strength": round(best_impact, 3),
