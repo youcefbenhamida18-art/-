@@ -77,6 +77,13 @@ _OAUTH_HINTS = {
         "وتأكد أن تطبيق OAuth في وضع Production وليس Testing (توكنات وضع الاختبار "
         "تنتهي بعد 7 أيام، وهذا سبب شائع جداً)."
     ),
+    "deleted_client": (
+        "عميل OAuth الذي صدر منه التوكن **محذوف** من Google Cloud. "
+        "لا يمكن إصلاح ذلك بتعديل الأسرار: يجب إنشاء عميل OAuth جديد (Desktop app)، "
+        "ثم توليد refresh token جديد بالأمر: python -m studio.integrations.youtube --auth، "
+        "ثم استبدال الأسرار الثلاثة YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / YOUTUBE_REFRESH_TOKEN "
+        "بالقيم الجديدة معاً (توكن من عميل قديم لا يعمل مع عميل جديد)."
+    ),
     "invalid_client": (
         "معرّف/سر العميل غير صحيحين أو لا يطابقان المشروع الذي صدر منه التوكن. "
         "أعد نسخ YOUTUBE_CLIENT_ID وYOUTUBE_CLIENT_SECRET من نفس عميل OAuth."
