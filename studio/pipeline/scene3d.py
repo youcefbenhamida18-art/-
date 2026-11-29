@@ -81,7 +81,16 @@ class SceneConfig:
     handheld: float = 0.035
     dolly: float = 1.2              # push-in amount over the shot
     orbit: float = 14.0             # degrees of arc
+    # موضع القمر في الكادر: تكراره في كل لقطة يجعل الحلقة تبدو لقطة واحدة طويلة
+    fov: float = 38.0                # لقطة قريبة = عدسة أطول، لا مسافة أقصر
+    aim_y: float = 1.22             # ارتفاع نقطة التصويب: بلقطة قريبة تُرفع للرأس
+    moon_x: float = 0.80
+    moon_y: float = 0.14
     shake_on_impact: float = 0.05
+    # hit stop: أنمي قتالي بلا توقف عند الضربة يبدو سلساً بلا وزن. عند لحظة
+    # الاصطدام يتباطأ الزمن إلى 15% لبضعة إطارات ثم يعود — هذا ما يجعل الضربة
+    # تُحسّ. القيمة = عدد الإطارات التقريبي للتوقف (0 = معطّل).
+    hit_stop_frames: float = 2.0
     enhance: EnhanceSettings | None = None
 
 
@@ -245,11 +254,12 @@ def fight_camera(t: float, cfg: SceneConfig, impact: float,
     shake = cfg.shake_on_impact * impact
     jitter = np.array([rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1)]) * (cfg.handheld + shake)
     eye = np.array([math.sin(ang) * dist, cfg.camera_height, math.cos(ang) * dist]) + jitter
-    aim = np.array([0.0, 1.22, 0.0]) if target is None else np.asarray(target, float) + np.array([0, 0.28, 0])
+    aim = (np.array([0.0, cfg.aim_y, 0.0]) if target is None
+           else np.asarray(target, float) + np.array([0.0, max(0.14, cfg.aim_y - 1.10), 0.0]))
     aim = aim + jitter * 0.4
     # keep the eye on the same side as the aim point so the framing never slides
     eye[0] += aim[0] * 0.55
-    return Camera(eye=eye, target=aim, fov_deg=38.0, width=cfg.width, height=cfg.height)
+    return Camera(eye=eye, target=aim, fov_deg=cfg.fov, width=cfg.width, height=cfg.height)
 
 
 # ---------------------------------------------------------------------------
@@ -463,7 +473,7 @@ class FightRenderer:
 
         gy, gx = np.mgrid[0:H, 0:W].astype(np.float32)
         aspect = H / W
-        mx, my = 0.80, 0.14
+        mx, my = cfg.moon_x, cfg.moon_y
         r = np.sqrt((gx / W - mx) ** 2 + ((gy / H - my) * aspect) ** 2)
         # a small moon disc + a tight halo (a big gaussian reads as a floor plate)
         disc = np.clip((0.048 - r) / 0.005, 0, 1)
@@ -492,6 +502,42 @@ class FightRenderer:
         self._sky_cache = np.clip(bg, 0, 4).astype(np.float32)
         return self._sky_cache
 
+    def _contact_shadows(self, img: np.ndarray, cam: Camera, p: float) -> np.ndarray:
+        """Soft ellipse under each fighter, projected on the ground plane.
+
+        ظل التلامس هو أرخص إشارة عمق في الصورة: بدونه يبدو المقاتل ملصقاً على
+        الأرض. يُرسم كإهليلج ناعم حول نقطة القدم، ويُضرب في الصورة (لا يُضاف).
+        """
+        cfg = self.cfg
+        W, H = cfg.width, cfg.height
+        layer = Image.new("L", (W, H), 0)
+        draw = ImageDraw.Draw(layer)
+        view, proj = cam.matrices()
+        mvp = proj @ view
+
+        def project(pt):
+            v = np.array([pt[0], pt[1], pt[2], 1.0]) @ mvp.T
+            if v[3] <= 1e-5:
+                return None
+            ndc = v[:3] / v[3]
+            if ndc[2] > 1.0:
+                return None
+            return ((ndc[0] * 0.5 + 0.5) * W, (1.0 - (ndc[1] * 0.5 + 0.5)) * H)
+
+        for fi in range(len(self.fighters)):
+            root = self._fighter_root(fi, p)
+            c = project(root)
+            ex = project(root + np.array([0.62, 0.0, 0.0]))
+            ez = project(root + np.array([0.0, 0.0, 0.62]))
+            if c is None or ex is None or ez is None:
+                continue
+            rx = max(2.0, abs(ex[0] - c[0]) + abs(ez[0] - c[0]) * 0.4)
+            ry = max(1.5, rx * 0.34)                     # foreshortened by the camera
+            draw.ellipse([c[0] - rx, c[1] - ry, c[0] + rx, c[1] + ry], fill=150)
+        blur = layer.filter(ImageFilter.GaussianBlur(max(1.5, W / 260)))
+        alpha = np.asarray(blur, np.float32)[..., None] / 255.0 * 0.75
+        return img * (1.0 - alpha)
+
     def _stone(self) -> np.ndarray:
         if getattr(self, "_stone_cache", None) is None:
             self._stone_cache = stone_texture()
@@ -511,9 +557,37 @@ class FightRenderer:
         return self._vig_cache
 
     # ----------------------------------------------------------------- frame
+    def _hit_stop(self, p: float) -> float:
+        """Slow time right after an impact keyframe (anime hit-stop)."""
+        cfg = self.cfg
+        if cfg.hit_stop_frames <= 0 or cfg.frames < 4:
+            return p
+        window = cfg.hit_stop_frames / max(1, cfg.frames - 1)
+        best, best_t = 0.0, None
+        for move in self.moves:
+            for (ft, kind, strength) in (move.fx or []):
+                if kind not in ("impact", "slash_arc"):
+                    continue
+                dt = p - ft
+                if 0.0 <= dt <= window * 3:
+                    score = strength * (1.0 - dt / (window * 3))
+                    if score > best:
+                        best, best_t = score, ft
+        if best_t is None:
+            return p
+        # 15% of real time inside the freeze window, ramping back at its edge
+        dt = p - best_t
+        if dt <= window:
+            return best_t + dt * 0.15
+        return best_t + window * 0.15 + (dt - window)
+
     def render_frame(self, index: int) -> Image.Image:
         cfg = self.cfg
         p = index / max(1, cfg.frames - 1)
+        # الزمن المُصيَّر ≠ الزمن الحقيقي: التوقف عند الضربة يُعيد الوضع والكاميرا
+        # وFX معاً إلى اللحظة نفسها، ولهذا يُطبَّق قبل كل شيء.
+        self._frame_p = p
+        p = self._hit_stop(p)
         impact = self._impact_strength(p)
         mid = np.mean([self._fighter_root(i, p) for i in range(len(self.fighters))], axis=0)
         cam = fight_camera(p, cfg, impact, target=mid)
@@ -534,8 +608,8 @@ class FightRenderer:
         # disc edge reads as a wall; strength 1.0 means full fog at `far`
         ground_style = CelStyle(ramp=(0.50, 0.78, 1.0), shadow_tint=np.array([0.26, 0.33, 0.48]),
                                 rim=0.0, spec=0.0,
-                                bands=(np.array([0.24, 0.33, 0.58]), np.array([0.52, 0.62, 0.86]),
-                                       np.array([0.78, 0.80, 0.92])))
+                                bands=(np.array([0.40, 0.46, 0.62]), np.array([0.70, 0.75, 0.88]),
+                                       np.array([0.98, 1.00, 1.06])))
         cfg.fog.strength = 1.0
         img = shade(merged, cfg.light, cam, cfg.fog, ground_style, None, background_image=bg)
 
@@ -573,12 +647,23 @@ class FightRenderer:
         col = np.concatenate(all_col); uvs = np.concatenate(all_uvs)
         pids = np.concatenate(all_pids); tri = np.concatenate(all_tri)
         fbuf = rasterize(pos, nrm, col, tri, cam, uvs=uvs, textures=textures, prim_of_vertex=pids)
+        # الشخصيات تُظلَّل بلوحة الأنمي الخاصة بها، والأرضية تبقى بلوحتها:
+        # الخلط بين اللوحتين كان يغسل الأرض ويجعل الحجر يبدو بلاستيكياً.
+        # الاختيار بالإطار يُحترم: التمرير يتجاوز الأرض، ولهذا نتحقق من العمق أيضاً.
         merged = _merge_buffers(merged, fbuf)
-        img = shade(merged, cfg.light, cam, cfg.fog, cfg.cel, None, background_image=bg)
+        char_img = shade(fbuf, cfg.light, cam, cfg.fog, cfg.cel, None, background_image=img)
+        wins = fbuf.mask & (fbuf.depth <= merged.depth + 1e-9)
+        img = np.where(wins[..., None], char_img, img)
+        self._char_mask = wins
+
+        # ---- contact shadows: بلا ظل تحت القدمين يقف المقاتل «فوق» الصورة ----
+        img = self._contact_shadows(img, cam, p)
 
         # ---- rim light: only grazing angles, never a flat grey wash ---------
-        if cfg.rim_light is not None and merged.mask.any():
-            m = merged.mask
+        if cfg.rim_light is not None and getattr(self, "_char_mask", None) is not None \
+                and self._char_mask.any():
+            # الـ rim للشخصيات فقط: تسريبه على الحجر يعطي أرضاً لامعة كأنها ماء
+            m = self._char_mask
             n = merged.normal[m]
             view = cam.eye - merged.world[m]
             v = view / np.maximum(np.linalg.norm(view, axis=1, keepdims=True), 1e-6)
