@@ -31,9 +31,10 @@ ASSETS = Path(os.environ.get("ANIFORGE_CHARACTERS", REPO_ROOT / "assets" / "char
 
 # which bundled rig plays which beat (all MIT, three.js examples)
 RIGS = {
-    "hero": "Soldier.glb",        # armoured swordsman
-    "rival": "Xbot.glb",          # lean, great for fast counters
-    "ally": "Michelle.glb",       # second silhouette + different palette
+    "hero": "Soldier.glb",        # armoured swordsman (MIT)
+    "rival": "Xbot.glb",          # lean android (MIT)
+    "ally": "Michelle.glb",       # second silhouette + different palette (MIT)
+    "anime": "Aoi.vrm",           # VRoid anime heroine (MToon) — تُستخدم إن وُجدت
 }
 
 BEAT_TO_MOVES = {
@@ -69,17 +70,26 @@ def pick_rigs(shot: dict[str, Any], project: dict[str, Any]) -> tuple[str, str]:
     حسب المشروع. `hash()` في بايثون يتغيّر بين العمليات، فاستخدمناه مرة فأعطت
     كل عملية إعادة إخراج شخصيتين مختلفتين — هنا crc32 لضمان ثبات الإخراج.
     """
-    names = list(RIGS.values())
-    idx = zlib.crc32(str(project.get("slug", "")).encode()) % len(names)
-    first = names[0]
-    second = names[1 + (idx % 2)]
+    idx = zlib.crc32(str(project.get("slug", "")).encode())
+    first = RIGS["hero"]
+    # الأنمي في مواجهة المدرّع: تناقض بصري حقيقي (ناعم/مرسوم مقابل ثقيل/معدني)
+    if _anime_available():
+        second = RIGS["anime"]
+    else:
+        second = [RIGS["rival"], RIGS["ally"]][idx % 2]
     return first, second
+
+
+def _anime_available() -> bool:
+    return (ASSETS / RIGS["anime"]).exists()
 
 
 def _palette_for(rig: str) -> tuple[tuple[float, float, float], ...]:
     """لوحة لونية لكل دور: البطل داكن، الخصم عاجي، الحليف فضي-بارد."""
     if rig == RIGS["hero"]:
         return (0.90, 0.94, 1.00)
+    if rig == RIGS["anime"]:
+        return (0.80, 0.74, 0.96)     # بنفسجي بارد يفرّقها عن فولاذ البطل
     if rig == RIGS["rival"]:
         return (0.78, 0.82, 0.92)
     return (0.86, 0.72, 0.52)     # الحليف: نحاسي دافئ، يفرّقه عن البطل فوراً

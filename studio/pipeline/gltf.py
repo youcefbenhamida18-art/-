@@ -274,6 +274,19 @@ class Model:
                     return a
         return None
 
+    @property
+    def is_anime(self) -> bool:
+        """MToon / unlit materials = a hand-painted anime model.
+
+        نماذج VRM الأنمي مرسومة يدوياً ومظلّلة عمداً بشكل مسطّح؛ تطبيق شرائط cel
+        فوقها يكسّر الوجه (بقعة داكنة على الجبهة، عيون منطفئة).
+        """
+        for mat in self._json.get("materials", []):
+            ext = mat.get("extensions") or {}
+            if "VRMC_materials_mtoon" in ext or "KHR_materials_unlit" in ext:
+                return True
+        return False
+
     def joint_names(self, skin_index: int = 0) -> list[str]:
         skin = self.skins[skin_index]
         return [self.nodes[j].name for j in skin.joints]

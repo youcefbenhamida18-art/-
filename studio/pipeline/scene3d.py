@@ -46,6 +46,7 @@ class Fighter:
     tint: tuple[float, float, float] | None = None
     recolor_to: tuple[float, float, float] | None = None
     sword: bool = True
+    flat_shade: bool | None = None      # None = تلقائي حسب نوع المادة
     sword_glow: float = 0.0
     # root motion: without it the two fighters stand still and trade poses at a
     # distance, which never reads as a fight. `advance` closes the gap over the
@@ -72,6 +73,11 @@ class SceneConfig:
         direction=np.array([-0.7, -0.25, 0.7]), intensity=0.85,
         color=np.array([0.55, 0.78, 1.0]), ambient=np.array([0.0, 0.0, 0.0])))
     # anime palette: three hard bands — cool shadow, mid tone, warm key light.
+    # أسلوب مسطّح لنماذج الأنمي المرسومة (MToon): بلا شرائط، الظل خفيف جداً
+    cel_flat: CelStyle = field(default_factory=lambda: CelStyle(
+        ramp=(0.97, 1.0),
+        bands=(np.array([0.66, 0.70, 0.84]), np.array([0.94, 0.93, 0.92])),
+        rim=0.10, spec=0.02))
     cel: CelStyle = field(default_factory=lambda: CelStyle(
         ramp=(0.28, 0.60, 0.99),
         bands=(np.array([0.26, 0.34, 0.62]), np.array([0.66, 0.73, 0.92]), np.array([1.12, 1.09, 1.02])),
@@ -356,6 +362,8 @@ class FightRenderer:
         self.base_clips = [m.find_animation(f.base_clip) or (m.animations[0] if m.animations else None)
                            for m, f in zip(self.models, fighters)]
         self.texture_cache: dict[tuple[int, int], list[Any]] = {}
+        self._flat_cache: dict[int, bool] = {}
+        self._char_mask = None
         self._bg = np.array(cfg.background, np.float32)
 
     # ------------------------------------------------------------------ util
@@ -538,6 +546,15 @@ class FightRenderer:
         alpha = np.asarray(blur, np.float32)[..., None] / 255.0 * 0.75
         return img * (1.0 - alpha)
 
+    def _is_flat(self, fi: int) -> bool:
+        """نموذج أنمي مرسوم؟ يُكتشف من المواد ما لم يفرضه المستخدم."""
+        explicit = self.fighters[fi].flat_shade
+        if explicit is not None:
+            return explicit
+        if fi not in self._flat_cache:
+            self._flat_cache[fi] = bool(getattr(self.models[fi], "is_anime", False))
+        return self._flat_cache[fi]
+
     def _stone(self) -> np.ndarray:
         if getattr(self, "_stone_cache", None) is None:
             self._stone_cache = stone_texture()
@@ -587,6 +604,7 @@ class FightRenderer:
         # الزمن المُصيَّر ≠ الزمن الحقيقي: التوقف عند الضربة يُعيد الوضع والكاميرا
         # وFX معاً إلى اللحظة نفسها، ولهذا يُطبَّق قبل كل شيء.
         self._frame_p = p
+        self._char_mask = None       # يُعاد ضبطه كل إطار: تراكمه يرسم أشباحاً
         p = self._hit_stop(p)
         impact = self._impact_strength(p)
         mid = np.mean([self._fighter_root(i, p) for i in range(len(self.fighters))], axis=0)
@@ -613,18 +631,16 @@ class FightRenderer:
         cfg.fog.strength = 1.0
         img = shade(merged, cfg.light, cam, cfg.fog, ground_style, None, background_image=bg)
 
-        # ---- fighters (draw both in one buffer so they occlude each other) --
-        all_pos, all_nrm, all_col, all_uvs, all_pids, all_tri = [], [], [], [], [], []
-        vertex_offset = 0
-        textures: list[Any] = []
-        prim_map: list[int] = []
+        # ---- fighters: لكل مقاتل تظليله الخاص، والدمج بالعمق --------------
+        # الأنمي المرسوم (MToon) يحتاج تظليلاً مسطّحاً، والمدرّع يحتاج شرائط cel،
+        # وقد يقفان في اللقطة نفسها. لذلك يُظلَّل كل مقاتل وحده ثم يُركَّب بالعمق.
         for fi in range(len(self.fighters)):
             pos, nrm, col, uvs, pids = self._pose_fighter(fi, p)
-            tri = self._model_triangles(self.models[fi]) + vertex_offset
+            tri = self._model_triangles(self.models[fi])
             sword = getattr(self, "_sword_geo", None)
-            # remap primitive ids into the concatenated texture list
             tex_list = self._textures(fi)
             local_map = {}
+            textures: list[Any] = []
             for local_pid in np.unique(pids):
                 tex = tex_list[local_pid] if local_pid < len(tex_list) else None
                 textures.append(tex)
@@ -632,29 +648,21 @@ class FightRenderer:
             mapped = np.vectorize(local_map.get)(pids)
             if sword is not None:
                 sp, sn, sc, st = sword
-                base = vertex_offset + pos.shape[0]      # start of the sword's vertices
+                base = pos.shape[0]      # sword vertices start after the body's
                 pos = np.concatenate([pos, sp]); nrm = np.concatenate([nrm, sn])
                 col = np.concatenate([col, sc]); uvs = np.concatenate([uvs, np.zeros((sp.shape[0], 2))])
                 mapped = np.concatenate([mapped, np.full(sp.shape[0], mapped[0], dtype=mapped.dtype)])
                 tri = np.concatenate([tri, st + base])
-            # append *after* the sword so vertices and indices stay in lockstep
-            all_pos.append(pos); all_nrm.append(nrm); all_col.append(col); all_uvs.append(uvs)
-            all_pids.append(mapped)
-            all_tri.append(tri)
-            vertex_offset += pos.shape[0]
-
-        pos = np.concatenate(all_pos); nrm = np.concatenate(all_nrm)
-        col = np.concatenate(all_col); uvs = np.concatenate(all_uvs)
-        pids = np.concatenate(all_pids); tri = np.concatenate(all_tri)
-        fbuf = rasterize(pos, nrm, col, tri, cam, uvs=uvs, textures=textures, prim_of_vertex=pids)
-        # الشخصيات تُظلَّل بلوحة الأنمي الخاصة بها، والأرضية تبقى بلوحتها:
-        # الخلط بين اللوحتين كان يغسل الأرض ويجعل الحجر يبدو بلاستيكياً.
-        # الاختيار بالإطار يُحترم: التمرير يتجاوز الأرض، ولهذا نتحقق من العمق أيضاً.
-        merged = _merge_buffers(merged, fbuf)
-        char_img = shade(fbuf, cfg.light, cam, cfg.fog, cfg.cel, None, background_image=img)
-        wins = fbuf.mask & (fbuf.depth <= merged.depth + 1e-9)
-        img = np.where(wins[..., None], char_img, img)
-        self._char_mask = wins
+            fbuf = rasterize(pos, nrm, col, tri, cam, uvs=uvs, textures=textures,
+                             prim_of_vertex=mapped)
+            if not fbuf.mask.any():
+                continue
+            style = cfg.cel_flat if self._is_flat(fi) else cfg.cel
+            char_img = shade(fbuf, cfg.light, cam, cfg.fog, style, None, background_image=img)
+            wins = fbuf.mask & (fbuf.depth < merged.depth + 1e-9)
+            img = np.where(wins[..., None], char_img, img)
+            merged = _merge_buffers(merged, fbuf)
+            self._char_mask = wins if self._char_mask is None else (self._char_mask | wins)
 
         # ---- contact shadows: بلا ظل تحت القدمين يقف المقاتل «فوق» الصورة ----
         img = self._contact_shadows(img, cam, p)

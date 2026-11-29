@@ -325,6 +325,56 @@ def test_every_bundled_rig_matches_its_recorded_checksum():
 
 
 # ---------------------------------------------------------------------------
+# anime rig (VRM / MToon)
+# ---------------------------------------------------------------------------
+VRM = ASSETS_DIR / "Aoi.vrm"
+needs_vrm = pytest.mark.skipif(not VRM.exists(), reason="anime VRM not fetched")
+
+
+@needs_vrm
+def test_vrm_is_detected_as_an_anime_model():
+    model = gltf.Model(VRM)
+    assert model.is_anime, "MToon materials must be recognised as hand-painted anime"
+    # the sister rigs must NOT be treated as flat-shaded
+    assert not gltf.Model(SOLDIER).is_anime
+
+
+@needs_vrm
+def test_vrm_bones_resolve_through_the_mixamo_aliases():
+    """حركات المكتبة مكتوبة بأسماء Mixamo؛ نموذج VRM يجب أن يستجيب لها."""
+    from studio.pipeline.fight import resolve_bone
+
+    model = gltf.Model(VRM)
+    for alias, expect in (("r_hand", "J_Bip_R_Hand"), ("r_fore", "J_Bip_R_LowerArm"),
+                          ("spine", "J_Bip_C_Spine"), ("head", "J_Bip_C_Head"),
+                          ("r_thigh", "J_Bip_R_UpperLeg")):
+        idx = resolve_bone(model, alias)
+        assert idx is not None, alias
+        assert model.nodes[idx].name == expect
+
+
+@needs_vrm
+def test_vrm_renders_with_flat_shading_and_a_sword():
+    cfg = scene3d.SceneConfig(width=96, height=72, frames=6, enhance=None)
+    r = scene3d.FightRenderer(cfg, [scene3d.Fighter(VRM, "aoi", position=(0, 0, 0),
+                                                    move="idle_guard", decimate_grid=0.02)])
+    assert r._is_flat(0) is True
+    frame = r.render_frame(2)
+    assert frame.size == (96, 72)
+    a = np.asarray(frame, np.float32)
+    assert a.std() > 4.0, "the frame must not be empty"
+
+
+def test_the_character_mask_is_reset_every_frame():
+    """تراكم قناع الشخصيات بين الإطارات كان يرسم أشباحاً بلون الـ rim."""
+    cfg = scene3d.SceneConfig(width=48, height=32, frames=4, enhance=None)
+    r = scene3d.FightRenderer(cfg, [])
+    r._char_mask = np.ones((32, 48), bool)
+    r.render_frame(0)
+    assert r._char_mask is None or not r._char_mask.all()
+
+
+# ---------------------------------------------------------------------------
 # job wiring
 # ---------------------------------------------------------------------------
 def test_fight_beats_route_to_the_3d_engine_and_dialogue_does_not():
