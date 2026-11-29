@@ -1,0 +1,822 @@
+{
+  "slug": "snow-moon-demo",
+  "title": "Blade of the Snow Moon",
+  "logline": "تانجيرو يحمل سيفه ويواجه شيطاناً في ليلة ثلجية على قمة جبل، أخته نيزوكو بجانبه. يستخدم تنفس النار في معركة أخيرة تحت القمر، وتنتهي المواجهة بظهور بطولي هادئ.",
+  "style": {
+    "preset": "demon_slayer_night",
+    "summary": "Teal night air, ember rim light, hard cel shadows, water/flame FX.",
+    "palette": [
+      "#0b1d2a",
+      "#123546",
+      "#2a6f7f",
+      "#f0a35e",
+      "#ff5d3a",
+      "#ffe8c9"
+    ],
+    "lut": "teal_ember",
+    "grain": 0.06,
+    "letterbox": true,
+    "minna_tone": 0.15,
+    "seed": 1977136038
+  },
+  "engine": {
+    "renderer": "fight3d",
+    "fps": 24,
+    "resolution": [
+      1920,
+      1080
+    ],
+    "outline": true,
+    "motion_blur": true,
+    "bloom": true,
+    "blender_bin": "blender",
+    "enhance": {
+      "preset": "cinematic_anime"
+    },
+    "fight3d": true
+  },
+  "pipeline_targets": [
+    "blender",
+    "goo_engine"
+  ],
+  "characters": [
+    {
+      "id": "chr_c390418f6f",
+      "name": "Sheath",
+      "role": "lead",
+      "species": "human",
+      "model_source": "placeholder_body",
+      "model_path": null,
+      "rig": "rigify_humanoid",
+      "height_m": 1.72,
+      "palette_shift": 0,
+      "voice": {
+        "engine": "piper",
+        "speaker": "male_hero",
+        "pitch": 0.0,
+        "speed": 1.0
+      },
+      "hair": {
+        "style": "long_layer",
+        "color": "#0d0b0a",
+        "twin_tails": false
+      },
+      "eyes": {
+        "iris_color": "#2a6f7f",
+        "pupil_shape": "slit",
+        "glow": 0.35,
+        "veins": 0.6
+      },
+      "outfit": {
+        "type": "haori_uniform",
+        "primary": "#0b1d2a",
+        "secondary": "#e8e2d4",
+        "accent": "#f0a35e",
+        "pattern": "cloud_checker"
+      },
+      "sword": {
+        "present": true,
+        "nihonto": true,
+        "guard_color": "#c9a227"
+      },
+      "fx_affinity": "flame",
+      "notes": "",
+      "created_at": 1795949240.2107055
+    },
+    {
+      "id": "chr_5bb8976666",
+      "name": "Ember",
+      "role": "rival",
+      "species": "human",
+      "model_source": "placeholder_body",
+      "model_path": null,
+      "rig": "rigify_humanoid",
+      "height_m": 1.72,
+      "palette_shift": 1,
+      "voice": {
+        "engine": "piper",
+        "speaker": "male_hero",
+        "pitch": 0.0,
+        "speed": 1.0
+      },
+      "hair": {
+        "style": "long_layer",
+        "color": "#0d0b0a",
+        "twin_tails": false
+      },
+      "eyes": {
+        "iris_color": "#f0a35e",
+        "pupil_shape": "slit",
+        "glow": 0.35,
+        "veins": 0.6
+      },
+      "outfit": {
+        "type": "haori_uniform",
+        "primary": "#123546",
+        "secondary": "#e8e2d4",
+        "accent": "#ff5d3a",
+        "pattern": "cloud_checker"
+      },
+      "sword": {
+        "present": true,
+        "nihonto": true,
+        "guard_color": "#c9a227"
+      },
+      "fx_affinity": "water",
+      "notes": "",
+      "created_at": 1795949240.2107186
+    }
+  ],
+  "shots": [
+    {
+      "id": "sht_3b3f575499",
+      "code": "SH001",
+      "index": 0,
+      "title": "شهيق وتجميع الطاقة — Blade of the Snow Moon",
+      "beat": "شهيق وتجميع الطاقة",
+      "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme wide establishing shot, slow dolly push-in, 85mm equivalent, shallow depth of field, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: شهيق وتجميع الطاقة. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.94.",
+      "negative": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+      "style": "demon_slayer_night",
+      "characters": [
+        "chr_c390418f6f",
+        "chr_5bb8976666"
+      ],
+      "camera": {
+        "move": "push_in",
+        "shot_size": "extreme_wide",
+        "focal_mm": 24,
+        "height": 1.59
+      },
+      "frames": 48,
+      "fps": 24,
+      "resolution": [
+        1280,
+        720
+      ],
+      "seed": 1977136038,
+      "motion": 0.94,
+      "dialogue": {
+        "text": "",
+        "speaker": null,
+        "audio_path": null,
+        "language": "ja"
+      },
+      "depth_control": true,
+      "action": "flame_breath",
+      "status": "rendered",
+      "renders": {
+        "preview": {
+          "renderer": "fight3d",
+          "duration_s": 2.0,
+          "frames": 48,
+          "fps": 24,
+          "width": 1280,
+          "height": 720,
+          "preview": {
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH001/shot_final.mp4",
+            "url": "/media/snow-moon-demo/renders/SH001/shot_final.mp4",
+            "poster": "/media/snow-moon-demo/renders/SH001/poster.png"
+          },
+          "voice": {
+            "visemes": 0
+          },
+          "ai": {
+            "backend": "not-run",
+            "plan": {
+              "backend": "anisora(dry-run)",
+              "model": "Index-AniSora V3.1 (motion 2.0–4.0)",
+              "command": "anisora --image /home/user/-/data/projects/snow-moon-demo/renders/SH001/poster.png --prompt 3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme wide establishing shot, slow dolly push-in, 85mm equivalent, shallow depth of field, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: شهيق وتجميع الطاقة. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.94. --negative_prompt lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding --num_frames 48 --fps 24 --motion_score 3.88 --seed 1977136038 --width 1280 --height 720 --output out.mp4",
+              "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme wide establishing shot, slow dolly push-in, 85mm equivalent, shallow depth of field, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: شهيق وتجميع الطاقة. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.94.",
+              "negative_prompt": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+              "motion_score": 3.88,
+              "frames": 48,
+              "fps": 24,
+              "seed": 1977136038,
+              "reference": "https://github.com/bilibili/Index-anisora",
+              "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
+            }
+          },
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795987677.5169659,
+          "job": "farm_106303_SH001"
+        }
+      },
+      "job_ids": [
+        "job_f8bad4a001",
+        "job_6b1ca7de79"
+      ],
+      "created_at": 1795949240.2107363
+    },
+    {
+      "id": "sht_af569b5ee9",
+      "code": "SH002",
+      "index": 1,
+      "title": "تركز الضوء — Blade of the Snow Moon",
+      "beat": "تركز الضوء",
+      "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme wide establishing shot, smooth dolly-out revealing the set, 50mm, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.83.",
+      "negative": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+      "style": "demon_slayer_night",
+      "characters": [
+        "chr_c390418f6f",
+        "chr_5bb8976666"
+      ],
+      "camera": {
+        "move": "dolly_back",
+        "shot_size": "extreme_wide",
+        "focal_mm": 24,
+        "height": 1.66
+      },
+      "frames": 48,
+      "fps": 24,
+      "resolution": [
+        1280,
+        720
+      ],
+      "seed": 1977143957,
+      "motion": 0.83,
+      "dialogue": {
+        "text": "هذه الليلة لن أهرب بعد الآن… سأحمي أختي مهما كان الثمن.",
+        "speaker": "chr_5bb8976666",
+        "audio_path": null,
+        "language": "ar"
+      },
+      "depth_control": true,
+      "action": "dialogue",
+      "status": "rendered",
+      "renders": {
+        "preview": {
+          "renderer": "fight3d",
+          "duration_s": 2.0,
+          "frames": 48,
+          "fps": 24,
+          "width": 1280,
+          "height": 720,
+          "preview": {
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH002/shot_final.mp4",
+            "url": "/media/snow-moon-demo/renders/SH002/shot_final.mp4",
+            "poster": "/media/snow-moon-demo/renders/SH002/poster.png"
+          },
+          "voice": {
+            "backend": "formant",
+            "duration_s": 6.326,
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH002/voice.wav",
+            "samples": 139488,
+            "visemes": 45
+          },
+          "ai": {
+            "backend": "not-run",
+            "plan": {
+              "backend": "anisora(dry-run)",
+              "model": "Index-AniSora V3.1 (motion 2.0–4.0)",
+              "command": "anisora --image /home/user/-/data/projects/snow-moon-demo/renders/SH002/poster.png --prompt 3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme wide establishing shot, smooth dolly-out revealing the set, 50mm, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.83. lip-sync line (ar): هذه الليلة لن أهرب بعد الآن… سأحمي أختي مهما كان الثمن. --negative_prompt lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding --num_frames 48 --fps 24 --motion_score 3.66 --seed 1977143957 --width 1280 --height 720 --output out.mp4",
+              "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme wide establishing shot, smooth dolly-out revealing the set, 50mm, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.83. lip-sync line (ar): هذه الليلة لن أهرب بعد الآن… سأحمي أختي مهما كان الثمن.",
+              "negative_prompt": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+              "motion_score": 3.66,
+              "frames": 48,
+              "fps": 24,
+              "seed": 1977143957,
+              "reference": "https://github.com/bilibili/Index-anisora",
+              "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
+            }
+          },
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795987664.607253,
+          "job": "farm_106304_SH002"
+        }
+      },
+      "job_ids": [
+        "job_ff9d2d91ef"
+      ],
+      "created_at": 1795949240.2107868
+    },
+    {
+      "id": "sht_efa22686be",
+      "code": "SH003",
+      "index": 2,
+      "title": "إطلاق — Blade of the Snow Moon",
+      "beat": "إطلاق",
+      "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, wide shot, full body, half-circle orbiting tracking shot, 35mm, parallax, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: إطلاق. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.9.",
+      "negative": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+      "style": "demon_slayer_night",
+      "characters": [
+        "chr_c390418f6f",
+        "chr_5bb8976666"
+      ],
+      "camera": {
+        "move": "orbit_arc",
+        "shot_size": "wide",
+        "focal_mm": 35,
+        "height": 1.53
+      },
+      "frames": 48,
+      "fps": 24,
+      "resolution": [
+        1280,
+        720
+      ],
+      "seed": 1977151876,
+      "motion": 0.9,
+      "dialogue": {
+        "text": "",
+        "speaker": null,
+        "audio_path": null,
+        "language": "ja"
+      },
+      "depth_control": true,
+      "action": "flame_breath",
+      "status": "rendered",
+      "renders": {
+        "preview": {
+          "renderer": "fight3d",
+          "duration_s": 2.0,
+          "frames": 48,
+          "fps": 24,
+          "width": 1280,
+          "height": 720,
+          "preview": {
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH003/shot_final.mp4",
+            "url": "/media/snow-moon-demo/renders/SH003/shot_final.mp4",
+            "poster": "/media/snow-moon-demo/renders/SH003/poster.png"
+          },
+          "voice": {
+            "visemes": 0
+          },
+          "ai": {
+            "backend": "not-run",
+            "plan": {
+              "backend": "anisora(dry-run)",
+              "model": "Index-AniSora V3.1 (motion 2.0–4.0)",
+              "command": "anisora --image /home/user/-/data/projects/snow-moon-demo/renders/SH003/poster.png --prompt 3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, wide shot, full body, half-circle orbiting tracking shot, 35mm, parallax, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: إطلاق. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.9. --negative_prompt lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding --num_frames 48 --fps 24 --motion_score 3.8 --seed 1977151876 --width 1280 --height 720 --output out.mp4",
+              "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, wide shot, full body, half-circle orbiting tracking shot, 35mm, parallax, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: إطلاق. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.9.",
+              "negative_prompt": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+              "motion_score": 3.8,
+              "frames": 48,
+              "fps": 24,
+              "seed": 1977151876,
+              "reference": "https://github.com/bilibili/Index-anisora",
+              "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
+            }
+          },
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795987834.1428397,
+          "job": "farm_106304_SH003"
+        }
+      },
+      "job_ids": [
+        "job_4be7aff20b"
+      ],
+      "created_at": 1795949240.2108114
+    },
+    {
+      "id": "sht_fb36101db1",
+      "code": "SH004",
+      "index": 3,
+      "title": "مشهد المواجهة — Blade of the Snow Moon",
+      "beat": "مشهد المواجهة",
+      "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, wide shot, full body, crane rising from ground level to chest height, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: مشهد المواجهة. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.76.",
+      "negative": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+      "style": "demon_slayer_night",
+      "characters": [
+        "chr_c390418f6f",
+        "chr_5bb8976666"
+      ],
+      "camera": {
+        "move": "rise_crane",
+        "shot_size": "wide",
+        "focal_mm": 35,
+        "height": 1.92
+      },
+      "frames": 48,
+      "fps": 24,
+      "resolution": [
+        1280,
+        720
+      ],
+      "seed": 1977159795,
+      "motion": 0.76,
+      "dialogue": {
+        "text": "انظر إلى القمر… هناك دائماً من يقف في وجه الظلام.",
+        "speaker": "chr_5bb8976666",
+        "audio_path": null,
+        "language": "ar"
+      },
+      "depth_control": true,
+      "action": "dialogue",
+      "status": "rendered",
+      "renders": {
+        "preview": {
+          "renderer": "fight3d",
+          "duration_s": 2.0,
+          "frames": 48,
+          "fps": 24,
+          "width": 1280,
+          "height": 720,
+          "preview": {
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH004/shot_final.mp4",
+            "url": "/media/snow-moon-demo/renders/SH004/shot_final.mp4",
+            "poster": "/media/snow-moon-demo/renders/SH004/poster.png"
+          },
+          "voice": {
+            "backend": "formant",
+            "duration_s": 6.302,
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH004/voice.wav",
+            "samples": 138959,
+            "visemes": 40
+          },
+          "ai": {
+            "backend": "not-run",
+            "plan": {
+              "backend": "anisora(dry-run)",
+              "model": "Index-AniSora V3.1 (motion 2.0–4.0)",
+              "command": "anisora --image /home/user/-/data/projects/snow-moon-demo/renders/SH004/poster.png --prompt 3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, wide shot, full body, crane rising from ground level to chest height, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: مشهد المواجهة. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.76. lip-sync line (ar): انظر إلى القمر… هناك دائماً من يقف في وجه الظلام. --negative_prompt lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding --num_frames 48 --fps 24 --motion_score 3.52 --seed 1977159795 --width 1280 --height 720 --output out.mp4",
+              "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, wide shot, full body, crane rising from ground level to chest height, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: مشهد المواجهة. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.76. lip-sync line (ar): انظر إلى القمر… هناك دائماً من يقف في وجه الظلام.",
+              "negative_prompt": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+              "motion_score": 3.52,
+              "frames": 48,
+              "fps": 24,
+              "seed": 1977159795,
+              "reference": "https://github.com/bilibili/Index-anisora",
+              "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
+            }
+          },
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795987845.3041587,
+          "job": "farm_106303_SH004"
+        }
+      },
+      "job_ids": [
+        "job_798e42c9fc",
+        "job_6c5300f32c"
+      ],
+      "created_at": 1795949240.2108333
+    },
+    {
+      "id": "sht_d787938933",
+      "code": "SH005",
+      "index": 4,
+      "title": "أثر النار — Blade of the Snow Moon",
+      "beat": "أثر النار",
+      "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, medium shot, waist up, handheld camera with subtle organic shake, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: أثر النار. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.77.",
+      "negative": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+      "style": "demon_slayer_night",
+      "characters": [
+        "chr_c390418f6f",
+        "chr_5bb8976666"
+      ],
+      "camera": {
+        "move": "handheld",
+        "shot_size": "medium",
+        "focal_mm": 50,
+        "height": 1.37
+      },
+      "frames": 48,
+      "fps": 24,
+      "resolution": [
+        1280,
+        720
+      ],
+      "seed": 1977167714,
+      "motion": 0.77,
+      "dialogue": {
+        "text": "",
+        "speaker": null,
+        "audio_path": null,
+        "language": "ja"
+      },
+      "depth_control": true,
+      "action": "flame_breath",
+      "status": "rendered",
+      "renders": {
+        "preview": {
+          "renderer": "fight3d",
+          "duration_s": 2.0,
+          "frames": 48,
+          "fps": 24,
+          "width": 1280,
+          "height": 720,
+          "preview": {
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH005/shot_final.mp4",
+            "url": "/media/snow-moon-demo/renders/SH005/shot_final.mp4",
+            "poster": "/media/snow-moon-demo/renders/SH005/poster.png"
+          },
+          "voice": {
+            "visemes": 0
+          },
+          "ai": {
+            "backend": "not-run",
+            "plan": {
+              "backend": "anisora(dry-run)",
+              "model": "Index-AniSora V3.1 (motion 2.0–4.0)",
+              "command": "anisora --image /home/user/-/data/projects/snow-moon-demo/renders/SH005/poster.png --prompt 3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, medium shot, waist up, handheld camera with subtle organic shake, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: أثر النار. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.77. --negative_prompt lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding --num_frames 48 --fps 24 --motion_score 3.54 --seed 1977167714 --width 1280 --height 720 --output out.mp4",
+              "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, medium shot, waist up, handheld camera with subtle organic shake, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: أثر النار. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.77.",
+              "negative_prompt": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+              "motion_score": 3.54,
+              "frames": 48,
+              "fps": 24,
+              "seed": 1977167714,
+              "reference": "https://github.com/bilibili/Index-anisora",
+              "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
+            }
+          },
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795988012.0645132,
+          "job": "farm_106304_SH005"
+        }
+      },
+      "job_ids": [
+        "job_e5d159945a"
+      ],
+      "created_at": 1795949240.210855
+    },
+    {
+      "id": "sht_e81d821a84",
+      "code": "SH006",
+      "index": 5,
+      "title": "تعافي — Blade of the Snow Moon",
+      "beat": "تعافي",
+      "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, close-up of the face, fast whip pan with motion smear, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تعافي. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 1.09.",
+      "negative": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+      "style": "demon_slayer_night",
+      "characters": [
+        "chr_c390418f6f",
+        "chr_5bb8976666"
+      ],
+      "camera": {
+        "move": "whip_pan",
+        "shot_size": "close",
+        "focal_mm": 85,
+        "height": 2.0
+      },
+      "frames": 48,
+      "fps": 24,
+      "resolution": [
+        1280,
+        720
+      ],
+      "seed": 1977175633,
+      "motion": 1.09,
+      "dialogue": {
+        "text": "",
+        "speaker": null,
+        "audio_path": null,
+        "language": "ja"
+      },
+      "depth_control": true,
+      "action": "flame_breath",
+      "status": "rendered",
+      "renders": {
+        "preview": {
+          "renderer": "fight3d",
+          "duration_s": 2.0,
+          "frames": 48,
+          "fps": 24,
+          "width": 1280,
+          "height": 720,
+          "preview": {
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH006/shot_final.mp4",
+            "url": "/media/snow-moon-demo/renders/SH006/shot_final.mp4",
+            "poster": "/media/snow-moon-demo/renders/SH006/poster.png"
+          },
+          "voice": {
+            "visemes": 0
+          },
+          "ai": {
+            "backend": "not-run",
+            "plan": {
+              "backend": "anisora(dry-run)",
+              "model": "Index-AniSora V3.1 (motion 2.0–4.0)",
+              "command": "anisora --image /home/user/-/data/projects/snow-moon-demo/renders/SH006/poster.png --prompt 3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, close-up of the face, fast whip pan with motion smear, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تعافي. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 1.09. --negative_prompt lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding --num_frames 48 --fps 24 --motion_score 4.0 --seed 1977175633 --width 1280 --height 720 --output out.mp4",
+              "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, close-up of the face, fast whip pan with motion smear, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تعافي. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 1.09.",
+              "negative_prompt": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+              "motion_score": 4.0,
+              "frames": 48,
+              "fps": 24,
+              "seed": 1977175633,
+              "reference": "https://github.com/bilibili/Index-anisora",
+              "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
+            }
+          },
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795988014.5410023,
+          "job": "farm_106303_SH006"
+        }
+      },
+      "job_ids": [
+        "job_2e7fbac398"
+      ],
+      "created_at": 1795949240.2108827
+    },
+    {
+      "id": "sht_0eeecf8a07",
+      "code": "SH007",
+      "index": 6,
+      "title": "تركز الضوء — Blade of the Snow Moon",
+      "beat": "تركز الضوء",
+      "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, close-up of the face, extreme macro on the eyes, iris detail, specular highlights, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.83.",
+      "negative": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+      "style": "demon_slayer_night",
+      "characters": [
+        "chr_c390418f6f",
+        "chr_5bb8976666"
+      ],
+      "camera": {
+        "move": "macro_eyes",
+        "shot_size": "close",
+        "focal_mm": 85,
+        "height": 1.92
+      },
+      "frames": 48,
+      "fps": 24,
+      "resolution": [
+        1280,
+        720
+      ],
+      "seed": 1977183552,
+      "motion": 0.83,
+      "dialogue": {
+        "text": "",
+        "speaker": null,
+        "audio_path": null,
+        "language": "ja"
+      },
+      "depth_control": true,
+      "action": "flame_breath",
+      "status": "rendered",
+      "renders": {
+        "preview": {
+          "renderer": "fight3d",
+          "duration_s": 2.0,
+          "frames": 48,
+          "fps": 24,
+          "width": 1280,
+          "height": 720,
+          "preview": {
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH007/shot_final.mp4",
+            "url": "/media/snow-moon-demo/renders/SH007/shot_final.mp4",
+            "poster": "/media/snow-moon-demo/renders/SH007/poster.png"
+          },
+          "voice": {
+            "visemes": 0
+          },
+          "ai": {
+            "backend": "not-run",
+            "plan": {
+              "backend": "anisora(dry-run)",
+              "model": "Index-AniSora V3.1 (motion 2.0–4.0)",
+              "command": "anisora --image /home/user/-/data/projects/snow-moon-demo/renders/SH007/poster.png --prompt 3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, close-up of the face, extreme macro on the eyes, iris detail, specular highlights, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.83. --negative_prompt lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding --num_frames 48 --fps 24 --motion_score 3.66 --seed 1977183552 --width 1280 --height 720 --output out.mp4",
+              "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, close-up of the face, extreme macro on the eyes, iris detail, specular highlights, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.83.",
+              "negative_prompt": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+              "motion_score": 3.66,
+              "frames": 48,
+              "fps": 24,
+              "seed": 1977183552,
+              "reference": "https://github.com/bilibili/Index-anisora",
+              "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
+            }
+          },
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795988184.5307062,
+          "job": "farm_106304_SH007"
+        }
+      },
+      "job_ids": [
+        "job_a56a977603"
+      ],
+      "created_at": 1795949240.2109084
+    },
+    {
+      "id": "sht_01f2ad159d",
+      "code": "SH008",
+      "index": 7,
+      "title": "تركز الضوء — Blade of the Snow Moon",
+      "beat": "تركز الضوء",
+      "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme close-up, smooth dolly-out revealing the set, 50mm, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.79.",
+      "negative": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+      "style": "demon_slayer_night",
+      "characters": [
+        "chr_c390418f6f",
+        "chr_5bb8976666"
+      ],
+      "camera": {
+        "move": "dolly_back",
+        "shot_size": "extreme_close",
+        "focal_mm": 100,
+        "height": 1.42
+      },
+      "frames": 48,
+      "fps": 24,
+      "resolution": [
+        1280,
+        720
+      ],
+      "seed": 1977191471,
+      "motion": 0.79,
+      "dialogue": {
+        "text": "",
+        "speaker": null,
+        "audio_path": null,
+        "language": "ja"
+      },
+      "depth_control": true,
+      "action": "flame_breath",
+      "status": "rendered",
+      "renders": {
+        "preview": {
+          "renderer": "fight3d",
+          "duration_s": 2.0,
+          "frames": 48,
+          "fps": 24,
+          "width": 1280,
+          "height": 720,
+          "preview": {
+            "path": "/home/user/-/data/projects/snow-moon-demo/renders/SH008/shot_final.mp4",
+            "url": "/media/snow-moon-demo/renders/SH008/shot_final.mp4",
+            "poster": "/media/snow-moon-demo/renders/SH008/poster.png"
+          },
+          "voice": {
+            "visemes": 0
+          },
+          "ai": {
+            "backend": "not-run",
+            "plan": {
+              "backend": "anisora(dry-run)",
+              "model": "Index-AniSora V3.1 (motion 2.0–4.0)",
+              "command": "anisora --image /home/user/-/data/projects/snow-moon-demo/renders/SH008/poster.png --prompt 3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme close-up, smooth dolly-out revealing the set, 50mm, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.79. --negative_prompt lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding --num_frames 48 --fps 24 --motion_score 3.58 --seed 1977191471 --width 1280 --height 720 --output out.mp4",
+              "prompt": "3D anime cinematography in the visual language of Demon Slayer: Kimetsu no Yaiba, cel-shaded NPR rendering with clean ink outlines and hand-painted backgrounds, extreme close-up, smooth dolly-out revealing the set, 50mm, cast: Sheath, 1.72m, hair #0d0b0a long_layer, eyes #2a6f7f slit pupil, haori_uniform in #0b1d2a and #e8e2d4 with #f0a35e accents, cloud_checker pattern, katana with brass tsuba, aura affinity: flame; Ember, 1.72m, hair #0d0b0a long_layer, eyes #f0a35e slit pupil, haori_uniform in #123546 and #e8e2d4 with #ff5d3a accents, cloud_checker pattern, katana with brass tsuba, aura affinity: water. action beat: تركز الضوء. atmosphere: Teal night air, ember rim light, hard cel shadows, water/flame FX. palette: #0b1d2a, #123546, #2a6f7f, #f0a35e, #ff5d3a, #ffe8c9. lighting: key 7200K, rim #ff6a3d at 6.5x, fill ratio 0.12, volumetric fog 0.022. fx: flame_water, sakuga-style impact frames on the strongest beat. camera: 35mm anamorphic, subtle chromatic aberration, filmic grain, 2.39:1 composition. motion strength: 0.79.",
+              "negative_prompt": "lowres, extra limbs, deformed hands, watermark, text, morphing face, flicker, color banding",
+              "motion_score": 3.58,
+              "frames": 48,
+              "fps": 24,
+              "seed": 1977191471,
+              "reference": "https://github.com/bilibili/Index-anisora",
+              "weights": "https://huggingface.co/IndexTeam (Apache-2.0)"
+            }
+          },
+          "motion_source": null,
+          "fallback_reason": "motion: AttributeError: 'float' object has no attribute 'get'",
+          "at": 1795988175.0037532,
+          "job": "farm_106303_SH008"
+        }
+      },
+      "job_ids": [
+        "job_b767e6edde"
+      ],
+      "created_at": 1795949240.2109306
+    }
+  ],
+  "episode": {
+    "number": 1,
+    "title": "Pilot",
+    "runtime_s": 24
+  },
+  "integrations": {},
+  "created_at": 1795949240.2106543,
+  "updated_at": 1795988250.2223,
+  "plan": {
+    "seed": 1977136038,
+    "style": "demon_slayer_night",
+    "action": "flame_breath",
+    "shot_count": 8,
+    "estimated_runtime_s": 24.0,
+    "render_targets": [
+      "blender",
+      "goo_engine"
+    ],
+    "ai_targets": [
+      "anisora_v3_i2v",
+      "comfyui_controlnet"
+    ],
+    "continuity": [
+      "SH002 → SH003: تغيير حجم اللقطة، اضبط محور النظر (eyeline).",
+      "SH004 → SH005: تغيير حجم اللقطة، اضبط محور النظر (eyeline).",
+      "SH005 → SH006: تغيير حجم اللقطة، اضبط محور النظر (eyeline).",
+      "SH007 → SH008: تغيير حجم اللقطة، اضبط محور النظر (eyeline).",
+      "حافظ على اتجاه الضوء الرئيسي ثابتاً في كل اللقطات المتتالية."
+    ],
+    "checklist": [
+      "تثبيت Goo Engine وضبط Toon Shader (ANF_Toon)",
+      "استيراد الشخصيات VRM/PMX + Rigify وضبط الأوزان",
+      "تصدير depth/lineart pass لكل لقطة عبر Blender",
+      "توليد i2v عبر AniSora V3 (motion 2.0–4.0) ثم deflicker",
+      "توليد الصوت: Piper TTS + LatentSync للشفاه",
+      "التجميع والتصحيح اللوني في ffmpeg (LUT + grain)"
+    ]
+  },
+  "renders": {
+    "episode": {
+      "path": "/home/user/-/data/projects/snow-moon-demo/renders/episode.mp4",
+      "duration_s": 20.07,
+      "mb": 14.33,
+      "graded": true,
+      "url": "/media/snow-moon-demo/renders/episode.mp4",
+      "at": 1795988250.2222931
+    }
+  }
+}

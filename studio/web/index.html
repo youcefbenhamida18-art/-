@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AniForge 3D Studio — استوديو الأنمي ثلاثي الأبعاد</title>
+<link rel="stylesheet" href="app.css" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚔️</text></svg>" />
+</head>
+<body>
+<div class="grain"></div>
+<header class="topbar">
+  <div class="brand">
+    <div class="mark">刃</div>
+    <div>
+      <h1>AniForge <span>3D Studio</span></h1>
+      <p>استوديو إنتاج أنمي ثلاثي الأبعاد — من الفكرة إلى الحلقة النهائية</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <div id="projectPicker" class="picker"></div>
+    <button class="btn ghost" id="btnNew">+ مشروع جديد</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="studio" class="active">الاستوديو</button>
+  <button data-tab="shots">اللقطات <span class="count" id="countShots">0</span></button>
+  <button data-tab="cast">الشخصيات <span class="count" id="countCast">0</span></button>
+  <button data-tab="pipeline">خط الإنتاج</button>
+  <button data-tab="edit">المونتاج</button>
+  <button data-tab="assets">الأصول</button>
+  <button data-tab="farm">المزرعة والنشر</button>
+  <button data-tab="engine">المحرك والإعدادات</button>
+</nav>
+
+<main id="main">
+  <!-- ============================== STUDIO ============================== -->
+  <section class="tab-panel active" id="tab-studio">
+    <div class="hero">
+      <div class="hero-copy">
+        <span class="kicker">Director's chair</span>
+        <h2>اكتب الفكرة… واخرج حلقة كاملة</h2>
+        <p>اكتب ملخّصاً بالعربية أو الإنجليزية. المخرج المدمج يستخرج الأسلوب، الشخصيات، إيقاع
+          اللقطات، الإضاءة، الحركة الكاميرية وحتى الحوار — ثم يمكنك تحرير كل شيء.</p>
+      </div>
+      <div class="hero-stats" id="heroStats"></div>
+    </div>
+
+    <div class="grid two">
+      <div class="panel">
+        <div class="panel-head"><h3>الفكرة (Brief)</h3><span class="hint">Ctrl + Enter للتوليد</span></div>
+        <textarea id="brief" rows="7" placeholder="مثال: فتى اسمه تانجيرو يحمل سيفاً ويواجه شيطاناً في الليل على جبل ثلجي،
+يستخدم تنفس الماء في معركة أخيرة تحت القمر، مع أخته نيزوكو…"></textarea>
+        <div class="row">
+          <label>مدة الحلقة (ثانية)<input type="number" id="runtime" value="45" min="6" max="600" /></label>
+          <label>عدد الشخصيات<input type="number" id="charCount" value="2" min="1" max="6" /></label>
+          <label>الأسلوب
+            <select id="styleSelect"></select>
+          </label>
+          <label>نمط الحركة
+            <select id="actionSelect"></select>
+          </label>
+        </div>
+        <div class="row">
+          <button class="btn primary" id="btnPlan">توليد الحلقة</button>
+          <button class="btn ghost" id="btnPlanOnly">إعادة التخطيط فقط</button>
+          <button class="btn ghost" id="btnDelete" title="حذف المشروع">حذف المشروع</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>بطاقة الأسلوب</h3><span class="hint" id="styleName"></span></div>
+        <div id="styleCards" class="style-cards"></div>
+        <div class="palette" id="stylePalette"></div>
+        <dl class="specs" id="styleSpecs"></dl>
+      </div>
+    </div>
+
+    <div class="panel" id="planPanel">
+      <div class="panel-head"><h3>خطة الإنتاج</h3><span class="hint">مولّدة تلقائياً</span></div>
+      <div id="planBody" class="plan-body muted">لم يتم التخطيط بعد.</div>
+    </div>
+  </section>
+
+  <!-- ============================== SHOTS ============================== -->
+  <section class="tab-panel" id="tab-shots">
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <h2>لوحة اللقطات</h2>
+        <span class="hint" id="shotsHint"></span>
+      </div>
+      <div class="toolbar-right">
+        <button class="btn ghost" id="btnAddShot">+ لقطة</button>
+        <button class="btn" id="btnRenderAll">تصدير كل اللقطات</button>
+        <button class="btn primary" id="btnAssembleTop">المونتاج النهائي</button>
+      </div>
+    </div>
+    <div id="shotGrid" class="shot-grid"></div>
+  </section>
+
+  <!-- ============================== CAST ============================== -->
+  <section class="tab-panel" id="tab-cast">
+    <div class="toolbar">
+      <div class="toolbar-left"><h2>طاقم الشخصيات</h2><span class="hint">تعديل المظهر، العيون، الصوت والهوية البصرية</span></div>
+      <div class="toolbar-right"><button class="btn ghost" id="btnAddChar">+ شخصية</button></div>
+    </div>
+    <div id="castGrid" class="cast-grid"></div>
+  </section>
+
+  <!-- ============================== PIPELINE ============================== -->
+  <section class="tab-panel" id="tab-pipeline">
+    <div class="toolbar">
+      <div class="toolbar-left"><h2>خط الإنتاج المدمج</h2><span class="hint">كل مشروع مفتوح المصدر يدخل في الاستوديو — برخصته وحالة تثبيته</span></div>
+      <div class="toolbar-right"><button class="btn ghost" id="btnRefreshIntegrations">تحديث الحالة</button></div>
+    </div>
+    <div id="stageReport" class="stage-report"></div>
+    <div id="integrationList" class="integration-list"></div>
+  </section>
+
+  <!-- ============================== EDIT ============================== -->
+  <section class="tab-panel" id="tab-edit">
+    <div class="toolbar">
+      <div class="toolbar-left"><h2>غرفة المونتاج</h2><span class="hint">تجميع اللقطات مع انتقالات، موسيقى، وتصدير MP4</span></div>
+      <div class="toolbar-right"><button class="btn primary" id="btnAssemble">تجميع الحلقة</button></div>
+    </div>
+    <div class="grid two">
+      <div class="panel"><div class="panel-head"><h3>الحلقة النهائية</h3></div><div id="episodeBox" class="muted">لم يتم التجميع بعد.</div></div>
+      <div class="panel"><div class="panel-head"><h3>ترتيب اللقطات</h3></div><ol id="timeline" class="timeline"></ol></div>
+    </div>
+  </section>
+
+
+  <!-- ============================== ASSETS ============================== -->
+  <section class="tab-panel" id="tab-assets">
+    <div class="toolbar">
+      <div class="toolbar-left"><h2>مكتبة الأصول</h2><span class="hint">لا تدخل القائمة إلا أصول بجودة 9/10+ مع رخصة موثّقة</span></div>
+      <div class="toolbar-right">
+        <button class="btn" id="btnScanAssets">فحص قرص الأصول</button>
+      </div>
+    </div>
+    <div class="grid two">
+      <div class="panel">
+        <div class="panel-head"><h3>القرص / التخزين الكبير</h3></div>
+        <div class="row">
+          <label style="flex:1">مسار المجلد (مثال: /kaggle/input/assets-200gb)<input id="assetRoot" placeholder="/kaggle/input/..." /></label>
+          <label style="max-width:110px">حد الملفات<input type="number" id="assetMaxFiles" value="20000" /></label>
+        </div>
+        <div id="assetCoverage" class="muted">لم يتم الفحص بعد.</div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>حالة الأصول</h3></div>
+        <div id="assetStats" class="muted">—</div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <div class="panel-head"><h3>الفهرس المعتمد</h3><span class="hint">المصادر + الرخصة + طريقة الدمج</span></div>
+      <div class="integration-list" id="assetCatalogue"></div>
+    </div>
+  </section>
+
+  <!-- ============================== FARM + PUBLISH ============================== -->
+  <section class="tab-panel" id="tab-farm">
+    <div class="toolbar">
+      <div class="toolbar-left"><h2>مزرعة التصيير والنشر</h2><span class="hint">Kaggle · Blender · YouTube</span></div>
+      <div class="toolbar-right">
+        <button class="btn" id="btnFarmEnqueue">إرسال اللقطات للمزرعة</button>
+        <button class="btn" id="btnFarmRefresh">تحديث</button>
+      </div>
+    </div>
+    <div class="grid two">
+      <div class="panel">
+        <div class="panel-head"><h3>العُمّال (Workers)</h3></div>
+        <div id="farmWorkers" class="muted">لا يوجد عمّال متصلون.</div>
+        <details style="margin-top:10px"><summary>أمر الانضمام (Kaggle)</summary><pre class="code-block" id="farmJoin">—</pre></details>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>قائمة المهام</h3></div>
+        <div id="farmJobs" class="muted">لا مهام.</div>
+      </div>
+    </div>
+    <div class="grid two" style="margin-top:16px">
+      <div class="panel">
+        <div class="panel-head"><h3>YouTube</h3></div>
+        <div id="ytStatus" class="muted">—</div>
+        <div class="row" style="margin-top:10px">
+          <label>الخصوصية
+            <select id="ytPrivacy"><option value="unlisted">unlisted</option><option value="public">public</option><option value="private">private</option></select>
+          </label>
+          <button class="btn primary" id="btnPublish">نشر الحلقة</button>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>إعلان (Trailer) عبر demo-vid-mcp</h3></div>
+        <div id="trailerStatus" class="muted">—</div>
+        <div class="row" style="margin-top:10px">
+          <label style="flex:1">عنوان الاستوديو<input id="trailerBase" value="http://localhost:8000" /></label>
+          <button class="btn" id="btnTrailer">توليد الإعلان</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== ENGINE ============================== -->
+  <section class="tab-panel" id="tab-engine">
+    <div class="toolbar"><div class="toolbar-left"><h2>المحرك والإعدادات</h2><span class="hint">اختيار المُصيّر والدقة ومعدل الإطارات</span></div></div>
+    <div class="grid two">
+      <div class="panel">
+        <div class="panel-head"><h3>المُصيّر (Renderer)</h3></div>
+        <div id="rendererCards" class="renderer-cards"></div>
+        <div class="row">
+          <label>معدل الإطارات<input type="number" id="fps" value="24" min="12" max="60" /></label>
+          <label>العرض<input type="number" id="resX" value="1920" min="320" max="3840" /></label>
+          <label>الارتفاع<input type="number" id="resY" value="1080" min="180" max="2160" /></label>
+        </div>
+        <div class="row"><button class="btn" id="btnSaveEngine">حفظ الإعدادات</button></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>حالة النظام</h3></div>
+        <dl class="specs" id="systemSpecs"></dl>
+        <pre id="systemRaw" class="code-block"></pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ===================== SHOT DETAIL DRAWER ===================== -->
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div>
+      <span class="pill" id="drawerCode"></span>
+      <h3 id="drawerTitle"></h3>
+    </div>
+    <button class="icon-btn" id="drawerClose">✕</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<!-- ===================== NEW PROJECT MODAL ===================== -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal">
+    <div class="panel-head"><h3>مشروع جديد</h3><button class="icon-btn" id="modalClose">✕</button></div>
+    <label>عنوان المشروع<input id="npTitle" placeholder="مثال: Blade of the Snow Moon" /></label>
+    <label>الفكرة<textarea id="npBrief" rows="5" placeholder="اكتب ملخّص القصة…"></textarea></label>
+    <div class="row">
+      <label>المدة<input type="number" id="npRuntime" value="45" /></label>
+      <label>الشخصيات<input type="number" id="npChars" value="2" min="1" max="6" /></label>
+    </div>
+    <div class="row"><button class="btn primary" id="npCreate">إنشاء وتوليد</button><button class="btn ghost" id="npEmpty">إنشاء فارغ</button></div>
+  </div>
+</div>
+
+<footer class="jobbar" id="jobbar"></footer>
+<div class="toasts" id="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>
