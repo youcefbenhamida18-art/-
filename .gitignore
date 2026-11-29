@@ -6,10 +6,22 @@ __pycache__/
 *.pyc
 .pytest_cache/
 third_party/
+# runtime state (generated, never commit)
+farm/
+assets/index.json
+assets/characters/
+assets/hdri/
+assets/weights/
+assets/audio/
+data/kaggle_out/
+data/kaggle_asset_dataset/
 # generated media
 *.mp4
 *.wav
 *.png
 !studio/web/**/*.png
+!docs/**/*.png
+!docs/**/*.jpg
+!docs/**/*.mp4
 # os
 .DS_Store

@@ -48,10 +48,12 @@ import os
 import platform
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request
+from fastapi import UploadFile as AsyncFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -61,8 +63,12 @@ from . import __version__
 from .core.director import plan_episode, prompt_for_shot
 from .core.models import ACTION_TEMPLATES, CAMERA_MOVES, STYLE_PRESETS, blank_character, blank_project, blank_shot
 from .core.store import STORE, ROOT, slugify
+from .farm.hub import HUB, auth_ok as farm_auth_ok, farm_token, token_fingerprint
 from .integrations import registry
-from .pipeline import audio, edit
+from .pipeline import audio, edit, upscale
+from .assets import library as asset_lib
+from .integrations import demo_vid_mcp, kaggle as kaggle_int
+from .integrations import youtube as yt
 from .pipeline.blender_jobs import build_blender_job_manifest
 from .pipeline.jobs import MANAGER, assemble_episode_job, submit_shot_render
 
@@ -173,6 +179,8 @@ def system():
         "audio_backends": audio.available_backends(),
         "blender": shutil.which(os.environ.get("BLENDER_BIN", "blender") or "blender"),
         "goo": os.environ.get("GOO_ENGINE_BIN"),
+        "farm_workers": len(HUB.workers),
+        "farm_queue": HUB.queue_depth(),
     }
 
 
@@ -463,6 +471,403 @@ def cancel_job(job_id: str):
         return MANAGER.to_dict(MANAGER.cancel(job_id))
     except KeyError:
         raise HTTPException(404, "job not found")
+
+
+
+
+# ---------------------------------------------------------------------------
+# render farm — Kaggle / GPU workers pull jobs here
+# ---------------------------------------------------------------------------
+def _farm_guard(authorization: str | None) -> None:
+    if not farm_token():
+        raise HTTPException(503, "render farm disabled: set ANIFORGE_FARM_TOKEN to enable it")
+    if not farm_auth_ok(authorization):
+        raise HTTPException(401, "invalid farm token")
+
+
+class FarmEnqueueIn(BaseModel):
+    shots: list[str] | None = None          # shot ids; default = every unrendered shot
+    renderer: str | None = None
+    with_audio: bool = True
+    priority: int = 0
+
+
+@app.get("/api/farm")
+def farm_snapshot():
+    snap = HUB.snapshot()
+    snap["token_fingerprint"] = token_fingerprint()
+    snap["join_command"] = HUB.worker_script("https://<your-studio-host>")
+    snap["kaggle"] = {
+        "dataset_gb": 200,
+        "working_gb": 20,
+        "session_hours": 12,
+        "gpu": "2×T4 (16 GB each) free tier, 30 h/week",
+        "docs": "https://www.kaggle.com/docs/efficient-gpu-usage",
+    }
+    return snap
+
+
+@app.post("/api/projects/{slug}/farm/enqueue")
+def farm_enqueue(slug: str, body: FarmEnqueueIn):
+    project = _project_or_404(slug)
+    shots = [STORE.find_shot(project, sid) for sid in body.shots] if body.shots else [
+        s for s in project["shots"] if not ((s.get("renders") or {}).get("preview"))
+    ]
+    renderer = body.renderer or project.get("engine", {}).get("renderer", "aniforge_preview")
+    jobs = [HUB.enqueue(slug, s["id"], s["code"], renderer=renderer, with_audio=body.with_audio,
+                        priority=body.priority) for s in shots]
+    return {"enqueued": len(jobs), "jobs": [j.id for j in jobs], "queue": HUB.queue_depth()}
+
+
+@app.post("/api/farm/workers/register")
+def farm_register(body: dict[str, Any], authorization: str | None = Header(default=None)):
+    _farm_guard(authorization)
+    worker = HUB.register(body)
+    return {"ok": True, "worker": {"id": worker.id, "name": worker.name, "status": worker.status}}
+
+
+@app.post("/api/farm/workers/{worker_id}/heartbeat")
+def farm_heartbeat(worker_id: str, body: dict[str, Any] | None = None,
+                   authorization: str | None = Header(default=None)):
+    _farm_guard(authorization)
+    try:
+        return HUB.heartbeat(worker_id, body or {})
+    except KeyError:
+        raise HTTPException(404, "unknown worker — register again")
+
+
+@app.get("/api/farm/jobs/{job_id}/payload")
+def farm_payload(job_id: str, authorization: str | None = Header(default=None)):
+    _farm_guard(authorization)
+    try:
+        job = HUB.jobs[job_id]
+    except KeyError:
+        raise HTTPException(404, "unknown job")
+    project = _project_or_404(job.project)
+    shot = STORE.find_shot(project, job.shot)
+    return {
+        "project": project,
+        "shot": _shot_payload(project, shot),
+        "renderer": job.renderer,
+        "with_audio": job.with_audio,
+        "prompt": prompt_for_shot(project, shot),
+    }
+
+
+@app.post("/api/farm/jobs/{job_id}/progress")
+def farm_progress(job_id: str, body: dict[str, Any], authorization: str | None = Header(default=None)):
+    _farm_guard(authorization)
+    try:
+        job = HUB.progress(job_id, float(body.get("progress", 0)), str(body.get("message", "")))
+    except KeyError:
+        raise HTTPException(404, "unknown job")
+    return {"ok": True, "status": job.status, "progress": job.progress}
+
+
+@app.post("/api/farm/jobs/{job_id}/artifacts")
+async def farm_artifacts(job_id: str, file: AsyncFile | None = File(default=None), name: str = Form(default=""),
+                         authorization: str | None = Header(default=None)):
+    _farm_guard(authorization)
+    try:
+        job = HUB.jobs[job_id]
+    except KeyError:
+        raise HTTPException(404, "unknown job")
+    ref = name or file.filename or "artifact"
+    safe = Path(ref).name
+    subdir = Path(ref).parent.name if Path(ref).parent.name not in ("", ".") else job.shot_code
+    dest = STORE.path(job.project, "renders", subdir, safe)
+    data = await file.read() if file is not None else b""
+    dest.write_bytes(data)
+    return {"ok": True, "path": str(dest), "bytes": len(data),
+            "url": f"/media/{job.project}/renders/{subdir}/{safe}"}
+
+
+@app.post("/api/farm/jobs/{job_id}/complete")
+def farm_complete(job_id: str, body: dict[str, Any], authorization: str | None = Header(default=None)):
+    _farm_guard(authorization)
+    try:
+        job = HUB.complete(job_id, ok=bool(body.get("ok")), result=body.get("result") or {},
+                           message=str(body.get("message", "")))
+    except KeyError:
+        raise HTTPException(404, "unknown job")
+    if job.status == "done":
+        result = job.result or {}
+
+        def _apply(p):
+            shot = STORE.find_shot(p, job.shot)
+            preview = {
+                "renderer": result.get("renderer", job.renderer),
+                "duration_s": result.get("duration_s"),
+                "frames": result.get("frames"),
+                "fps": result.get("fps"),
+                "width": result.get("width"),
+                "height": result.get("height"),
+                "preview": {
+                    "path": result.get("final") or result.get("video"),
+                    "url": f"/media/{job.project}/renders/{job.shot_code}/shot_final.mp4",
+                    "poster": f"/media/{job.project}/renders/{job.shot_code}/poster.png",
+                },
+                "worker": result.get("worker"),
+                "gpu": result.get("gpu"),
+                "farm_job": job.id,
+                "at": time.time(),
+            }
+            shot["renders"]["preview"] = preview
+            shot["status"] = "rendered"
+            return p
+
+        STORE.mutate(job.project, _apply)
+    return HUB.snapshot()
+
+
+@app.post("/api/farm/jobs/{job_id}/cancel")
+def farm_cancel(job_id: str):
+    try:
+        return {"ok": True, "job": HUB.cancel(job_id).__dict__}
+    except KeyError:
+        raise HTTPException(404, "unknown job")
+
+
+
+
+# ---------------------------------------------------------------------------
+# asset library (curated catalogue + real disk index)
+# ---------------------------------------------------------------------------
+class AssetScanIn(BaseModel):
+    root: str
+    max_files: int = 20000
+
+
+@app.get("/api/assets/catalogue")
+def assets_catalogue(kind: str | None = None, stage: str | None = None, commercial_only: bool = True):
+    return {
+        "entries": asset_lib.query(kind=kind, stage=stage, commercial_only=commercial_only),
+        "problems": asset_lib.validate_catalogue(),
+        "policy": {"min_quality": 9, "note": "لا تدخل قائمة إلا أصول بجودة 9/10 أو أعلى مع رخصة موثقة"},
+    }
+
+
+@app.post("/api/assets/scan")
+def assets_scan(body: AssetScanIn):
+    try:
+        report = asset_lib.scan(body.root, max_files=body.max_files)
+    except FileNotFoundError:
+        raise HTTPException(404, f"path not found: {body.root}")
+    return {**{k: v for k, v in report.items() if k != "index"},
+            "sample": {k: v[:8] for k, v in report["index"].items()},
+            "coverage": asset_lib.coverage(report)}
+
+
+@app.get("/api/assets/index")
+def assets_index():
+    idx = asset_lib.load_index()
+    if not idx:
+        return {"indexed": False, "coverage": asset_lib.coverage()}
+    return {"indexed": True, "root": idx.get("root"), "files": idx.get("files"),
+            "total_gb": idx.get("total_gb"), "by_kind": idx.get("by_kind"),
+            "coverage": asset_lib.coverage(idx)}
+
+
+# ---------------------------------------------------------------------------
+# YouTube publishing
+# ---------------------------------------------------------------------------
+class YouTubeIn(BaseModel):
+    privacy: str | None = None
+    title: str | None = None
+    description: str | None = None
+    tags: list[str] | None = None
+    publish_at: str | None = None
+    renderer_hint: str | None = None
+
+
+@app.get("/api/youtube/status")
+def youtube_status():
+    info: dict[str, Any] = {"configured": yt.available()}
+    if yt.available():
+        try:
+            info.update(yt.channel_info())
+            info["ok"] = True
+        except Exception as exc:  # noqa: BLE001
+            info["ok"] = False
+            info["error"] = str(exc)
+    else:
+        info["hint"] = "python -m studio.integrations.youtube --auth  ثم --code <code>"
+    return info
+
+
+@app.post("/api/projects/{slug}/publish/youtube")
+def publish_youtube(slug: str, body: YouTubeIn | None = None):
+    project = _project_or_404(slug)
+    body = body or YouTubeIn()
+    episode = STORE.dir(slug) / "renders" / "episode.mp4"
+    if not episode.exists():
+        raise HTTPException(400, "no episode.mp4 yet — run the assembly first")
+    if not yt.available():
+        raise HTTPException(400, "YouTube not configured: set YT_CLIENT_ID / YT_CLIENT_SECRET / YT_REFRESH_TOKEN")
+    meta = yt.build_metadata(project, episode)
+    poster = STORE.dir(slug) / "renders" / "poster.png"
+    try:
+        result = yt.upload(
+            episode,
+            title=body.title or meta["title"],
+            description=body.description or meta["description"],
+            tags=body.tags or meta["tags"],
+            privacy=body.privacy,
+            thumbnail=poster if poster.exists() else None,
+            publish_at=body.publish_at,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"YouTube upload failed: {exc}")
+
+    def _apply(p):
+        p.setdefault("publishing", {}).setdefault("youtube", []).append({**result, "at": time.time()})
+        return p
+
+    STORE.mutate(slug, _apply)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 4× upscale (Real-ESRGAN via ComfyUI when present, Lanczos fallback)
+# ---------------------------------------------------------------------------
+class UpscaleIn(BaseModel):
+    factor: int = 4
+    engine: str = "auto"       # auto | comfyui | lanczos
+    shot: str | None = None
+
+
+@app.post("/api/projects/{slug}/upscale")
+def upscale_endpoint(slug: str, body: UpscaleIn):
+    project = _project_or_404(slug)
+    src = STORE.dir(slug) / "renders" / "episode.mp4"
+    if body.shot:
+        src = STORE.dir(slug) / "renders" / STORE.find_shot(project, body.shot)["code"] / "shot_final.mp4"
+    if not src.exists():
+        raise HTTPException(400, f"no rendered file at {src.name}")
+    info = upscale.upscale_video(src, STORE.path(slug, "renders", f"{src.stem}_x{body.factor}.mp4"),
+                                 factor=max(2, min(4, body.factor)), engine=body.engine)
+    info["url"] = f"/media/{slug}/renders/{Path(info['output']).name}"
+    return info
+
+
+
+
+# ---------------------------------------------------------------------------
+# Kaggle (workers + the 200 GB asset dataset)
+# ---------------------------------------------------------------------------
+@app.get("/api/kaggle/status")
+def kaggle_status():
+    info = {"configured": kaggle_int.configured(), "cli": kaggle_int.cli(),
+            "kernel": kaggle_int.WORKER_KERNEL, "dataset": kaggle_int.ASSET_DATASET,
+            "limits": {"dataset_gb": 200, "working_gb": 20, "session_h": 12, "gpu": "2×T4 · 30 h/week"}}
+    if info["cli"]:
+        info["kernel_status"] = kaggle_int.status()
+    return info
+
+
+class KagglePushIn(BaseModel):
+    kernel_dir: str = "kaggle_kernel"
+    message: str = "aniforge render worker"
+
+
+@app.post("/api/kaggle/push-worker")
+def kaggle_push(body: KagglePushIn | None = None):
+    body = body or KagglePushIn()
+    try:
+        return kaggle_int.push_worker(body.kernel_dir, body.message)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/kaggle/worker-log")
+def kaggle_log(tail: int = 120):
+    try:
+        return kaggle_int.worker_log(tail=tail)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc))
+
+
+class KagglePackIn(BaseModel):
+    folder: str
+    limit_gb: float = 200.0
+    max_files: int = 50
+    push: bool = False
+
+
+@app.post("/api/kaggle/pack-assets")
+def kaggle_pack(body: KagglePackIn):
+    try:
+        result = kaggle_int.pack_assets(body.folder, limit_gb=body.limit_gb, max_files=body.max_files)
+    except FileNotFoundError:
+        raise HTTPException(404, f"folder not found: {body.folder}")
+    if body.push:
+        try:
+            result["push"] = kaggle_int.push_dataset()
+        except Exception as exc:  # noqa: BLE001
+            result["push"] = {"ok": False, "error": str(exc)}
+    return result
+
+
+# ---------------------------------------------------------------------------
+# demo-vid-mcp (release trailer from the studio's own UI)
+# ---------------------------------------------------------------------------
+class TrailerIn(BaseModel):
+    base_url: str = "http://localhost:8000"
+    repo: str = "youcefbenhamida18-art/-"
+    theme: str = "dark"
+    aspect_ratio: str = "16:9"
+    resolution: str = "1080p"
+    voice: str | None = None
+    music_enabled: bool = False
+    music_prompt: str | None = None
+    script_yaml: str | None = None
+    timeout_s: int = 900
+
+
+@app.get("/api/demo-vid/status")
+def demo_vid_status():
+    return {"available": demo_vid_mcp.available(),
+            "modes": {"url": demo_vid_mcp.os.environ.get("DEMO_VID_MCP_URL", ""), "stdio": "uvx mcpb run sandraschi/demo-vid-mcp"},
+            "install": "uvx mcpb install sandraschi/demo-vid-mcp"}
+
+
+@app.get("/api/projects/{slug}/trailer/script")
+def trailer_script(slug: str, base_url: str = "http://localhost:8000"):
+    project = _project_or_404(slug)
+    return {"script_yaml": demo_vid_mcp.script_for_project(project, base_url)}
+
+
+@app.post("/api/projects/{slug}/trailer")
+def trailer(slug: str, body: TrailerIn | None = None):
+    project = _project_or_404(slug)
+    body = body or TrailerIn()
+    if not demo_vid_mcp.available():
+        raise HTTPException(400, "demo-vid-mcp not available: `uvx mcpb install sandraschi/demo-vid-mcp` "
+                                 "or set DEMO_VID_MCP_URL")
+    script = body.script_yaml or demo_vid_mcp.script_for_project(project, body.base_url)
+    try:
+        with demo_vid_mcp.DemoVidClient() as client:
+            validation = None
+            try:
+                validation = client.script_validate(script)
+            except Exception:  # noqa: BLE001 — validation is advisory
+                pass
+            result = client.generate(
+                body.repo, script, base_url=body.base_url, theme=body.theme,
+                aspect_ratio=body.aspect_ratio, resolution=body.resolution,
+                voice=body.voice, music_enabled=body.music_enabled,
+                music_prompt=body.music_prompt, timeout=body.timeout_s,
+            )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"demo-vid-mcp failed: {exc}")
+    out = {"result": result, "validation": validation}
+
+    def _apply(p):
+        p.setdefault("publishing", {})["trailer"] = {**out, "at": time.time()}
+        return p
+
+    STORE.mutate(slug, _apply)
+    return out
 
 
 # ---------------------------------------------------------------------------

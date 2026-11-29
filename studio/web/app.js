@@ -468,6 +468,117 @@
       </article>`).join("");
   }
 
+
+  // ---------------------------------------------------------------- assets
+  let lastCatalogue = null;
+  async function refreshAssets() {
+    const data = await api("/api/assets/catalogue");
+    lastCatalogue = data;
+    $("#assetCatalogue").innerHTML = data.entries.map((e) => `
+      <article class="integration">
+        <header>
+          <h4>${esc(e.name)} <span class="quality">${e.quality}/10</span>
+            <span class="tag ${e.commercial_ok === "no" ? "off" : "ok"}">${esc(e.commercial_ok)}</span>
+            <span class="tag lic">${esc(e.kind)}</span></h4>
+          <a href="${e.url}" target="_blank" rel="noopener">المصدر ↗</a>
+        </header>
+        <p>${esc(e.role)}</p>
+        <small class="hint">الرخصة: ${esc(e.license)}${e.size_hint ? " · الحجم: " + esc(e.size_hint) : ""}</small>
+        <details><summary>كيف يُدمج في الاستوديو</summary><pre class="code-block">${esc(e.install)}${e.notes ? "\n\n# ملاحظة\n" + esc(e.notes) : ""}</pre></details>
+      </article>`).join("");
+    $("#assetStats").innerHTML = `<div class="stat"><b>${data.entries.length}</b><span>مصدر معتمد</span></div>
+      <div class="stat"><b>${data.entries.filter((e) => e.quality === 10).length}</b><span>بجودة 10/10</span></div>
+      <div class="stat"><b>${data.entries.filter((e) => e.commercial_ok === "yes").length}</b><span>تجاري بالكامل</span></div>`;
+    if (data.problems.length) toast(`تحذير الأصول: ${data.problems[0]}`, "error");
+    const idx = await api("/api/assets/index");
+    renderCoverage(idx.coverage, idx.indexed ? idx : null);
+  }
+
+  function renderCoverage(cov, idx) {
+    if (!cov) return;
+    const have = idx ? idx.by_kind : {};
+    $("#assetCoverage").innerHTML = `
+      <div class="coverage-bar"><i style="width:${cov.readiness}%"></i></div>
+      <p class="hint">${idx ? `${idx.files} ملف · ${idx.total_gb} GB · ${esc(idx.root)}` : "لا فهرس على القرص بعد — افحص مجلد الأصول."}</p>
+      <div class="asset-grid">
+        ${Object.entries(have).map(([k, v]) => `<div class="asset-card"><b>${esc(k)}</b><small>${v.count} ملف · ${v.gb} GB</small></div>`).join("") || ""}
+      </div>
+      ${cov.missing.length ? `<p class="hint" style="margin-top:10px">نواقص: ${cov.missing.map((m) => esc(m.label)).join(" · ")}</p>` : `<p class="hint" style="margin-top:10px">كل الفئات مغطّاة ✓</p>`}`;
+  }
+
+  async function scanAssets() {
+    const root = $("#assetRoot").value.trim();
+    if (!root) { toast("اكتب مسار مجلد الأصول", "error"); return; }
+    toast("جارٍ فحص القرص…");
+    try {
+      const data = await api("/api/assets/scan", { method: "POST", body: { root, max_files: +$("#assetMaxFiles").value } });
+      renderCoverage(data.coverage, { files: data.files, total_gb: data.total_gb, root: data.root, by_kind: data.by_kind });
+      toast(`فُحص ${data.files} ملف (${data.total_gb} GB)`, "ok");
+    } catch (err) { toast(err.message, "error"); }
+  }
+
+  // ---------------------------------------------------------------- farm + publish
+  async function refreshFarm() {
+    const [farm, yt, dv] = await Promise.all([
+      api("/api/farm"), api("/api/youtube/status"), api("/api/demo-vid/status"),
+    ]);
+    $("#farmJoin").textContent = farm.enabled
+      ? farm.join_command
+      : "المزرعة معطّلة — ثبّت ANIFORGE_FARM_TOKEN في .env ثم أعد تشغيل الخادم.";
+    const q = farm.queue || {};
+    $("#farmWorkers").innerHTML = farm.workers.length
+      ? farm.workers.map((w) => `<div class="worker-row">
+          <div><span class="dot ${esc(w.status)}"></span><b>${esc(w.name)}</b>
+            <small>${esc(w.kind)} · ${esc(w.gpu || "cpu")} · ${w.jobs_done} ناجحة / ${w.jobs_failed} فاشلة</small></div>
+          <small>${Math.round((Date.now() / 1000 - w.last_seen))}s</small></div>`).join("")
+      : `<p class="muted">لا يوجد عمّال. شغّل دفتر Kaggle ثم ألصق أمر الانضمام.</p>`;
+    $("#farmJobs").innerHTML = `<p class="hint">قيد الانتظار ${q.queued || 0} · قيد التنفيذ ${q.claimed || 0} · مكتملة ${q.done || 0} · فاشلة ${q.error || 0}</p>`
+      + (farm.jobs || []).slice(0, 12).map((j) => `<div class="job-row">
+          <div><b>${esc(j.shot_code)}</b> <small>${esc(j.renderer)} · ${esc(j.worker || "—")} · ${esc(j.message || j.status)}</small></div>
+          <small>${Math.round(j.progress * 100)}%</small></div>`).join("");
+    $("#ytStatus").innerHTML = yt.configured
+      ? (yt.ok ? `<b>${esc(yt.channel)}</b><br><small class="hint">${esc(yt.subscribers ?? "?")} مشترك · ${esc(yt.videos ?? "?")} فيديو</small>`
+               : `<span class="tag off">خطأ</span> <small>${esc(yt.error)}</small>`)
+      : `<span class="tag off">غير مربوط</span><small class="hint">${esc(yt.hint)}</small>`;
+    $("#trailerStatus").innerHTML = dv.available
+      ? `<span class="tag ok">متاح</span>`
+      : `<span class="tag off">غير مثبت</span><small class="hint">${esc(dv.install)}</small>`;
+  }
+
+  async function publishEpisode() {
+    if (!state.project) return;
+    if (!confirm(`نشر «${state.project.title}» على يوتيوب (${$("#ytPrivacy").value})؟`)) return;
+    toast("جارٍ الرفع إلى يوتيوب…");
+    try {
+      const res = await api(`/api/projects/${state.project.slug}/publish/youtube`, {
+        method: "POST", body: { privacy: $("#ytPrivacy").value },
+      });
+      toast(`نُشر: ${res.url}`, "ok");
+      refreshFarm();
+    } catch (err) { toast(err.message, "error"); }
+  }
+
+  async function makeTrailer() {
+    if (!state.project) return;
+    toast("demo-vid-mcp يعمل… قد يأخذ دقائق");
+    try {
+      const res = await api(`/api/projects/${state.project.slug}/trailer`, {
+        method: "POST", body: { base_url: $("#trailerBase").value },
+      });
+      toast("تم توليد الإعلان", "ok");
+      $("#trailerStatus").innerHTML = `<pre class="code-block">${esc(JSON.stringify(res.result, null, 2).slice(0, 1200))}</pre>`;
+    } catch (err) { toast(err.message, "error"); }
+  }
+
+  async function enqueueFarm() {
+    if (!state.project) return;
+    try {
+      const data = await api(`/api/projects/${state.project.slug}/farm/enqueue`, { method: "POST", body: {} });
+      toast(`أُرسلت ${data.enqueued} لقطة إلى المزرعة`, "ok");
+      refreshFarm();
+    } catch (err) { toast(err.message, "error"); }
+  }
+
   // ---------------------------------------------------------------- jobs
   function watchJob(job) {
     state.activeJobIds.add(job.id);
@@ -567,6 +678,8 @@
         $$("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
         $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${b.dataset.tab}`));
         if (b.dataset.tab === "pipeline") refreshIntegrations();
+        if (b.dataset.tab === "assets") refreshAssets();
+        if (b.dataset.tab === "farm") refreshFarm();
       };
     });
     $("#btnPlan").onclick = () => planProject(true);
@@ -599,6 +712,11 @@
       toast("تم حفظ إعدادات المحرك", "ok");
     };
     $("#btnRefreshIntegrations").onclick = refreshIntegrations;
+    $("#btnScanAssets").onclick = scanAssets;
+    $("#btnFarmRefresh").onclick = refreshFarm;
+    $("#btnFarmEnqueue").onclick = enqueueFarm;
+    $("#btnPublish").onclick = publishEpisode;
+    $("#btnTrailer").onclick = makeTrailer;
     $("#drawerClose").onclick = closeDrawer;
     $("#drawerBackdrop").onclick = closeDrawer;
     $("#brief").addEventListener("keydown", (e) => {

@@ -29,6 +29,8 @@
   <button data-tab="cast">الشخصيات <span class="count" id="countCast">0</span></button>
   <button data-tab="pipeline">خط الإنتاج</button>
   <button data-tab="edit">المونتاج</button>
+  <button data-tab="assets">الأصول</button>
+  <button data-tab="farm">المزرعة والنشر</button>
   <button data-tab="engine">المحرك والإعدادات</button>
 </nav>
 
@@ -125,6 +127,77 @@
     <div class="grid two">
       <div class="panel"><div class="panel-head"><h3>الحلقة النهائية</h3></div><div id="episodeBox" class="muted">لم يتم التجميع بعد.</div></div>
       <div class="panel"><div class="panel-head"><h3>ترتيب اللقطات</h3></div><ol id="timeline" class="timeline"></ol></div>
+    </div>
+  </section>
+
+
+  <!-- ============================== ASSETS ============================== -->
+  <section class="tab-panel" id="tab-assets">
+    <div class="toolbar">
+      <div class="toolbar-left"><h2>مكتبة الأصول</h2><span class="hint">لا تدخل القائمة إلا أصول بجودة 9/10+ مع رخصة موثّقة</span></div>
+      <div class="toolbar-right">
+        <button class="btn" id="btnScanAssets">فحص قرص الأصول</button>
+      </div>
+    </div>
+    <div class="grid two">
+      <div class="panel">
+        <div class="panel-head"><h3>القرص / التخزين الكبير</h3></div>
+        <div class="row">
+          <label style="flex:1">مسار المجلد (مثال: /kaggle/input/assets-200gb)<input id="assetRoot" placeholder="/kaggle/input/..." /></label>
+          <label style="max-width:110px">حد الملفات<input type="number" id="assetMaxFiles" value="20000" /></label>
+        </div>
+        <div id="assetCoverage" class="muted">لم يتم الفحص بعد.</div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>حالة الأصول</h3></div>
+        <div id="assetStats" class="muted">—</div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <div class="panel-head"><h3>الفهرس المعتمد</h3><span class="hint">المصادر + الرخصة + طريقة الدمج</span></div>
+      <div class="integration-list" id="assetCatalogue"></div>
+    </div>
+  </section>
+
+  <!-- ============================== FARM + PUBLISH ============================== -->
+  <section class="tab-panel" id="tab-farm">
+    <div class="toolbar">
+      <div class="toolbar-left"><h2>مزرعة التصيير والنشر</h2><span class="hint">Kaggle · Blender · YouTube</span></div>
+      <div class="toolbar-right">
+        <button class="btn" id="btnFarmEnqueue">إرسال اللقطات للمزرعة</button>
+        <button class="btn" id="btnFarmRefresh">تحديث</button>
+      </div>
+    </div>
+    <div class="grid two">
+      <div class="panel">
+        <div class="panel-head"><h3>العُمّال (Workers)</h3></div>
+        <div id="farmWorkers" class="muted">لا يوجد عمّال متصلون.</div>
+        <details style="margin-top:10px"><summary>أمر الانضمام (Kaggle)</summary><pre class="code-block" id="farmJoin">—</pre></details>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>قائمة المهام</h3></div>
+        <div id="farmJobs" class="muted">لا مهام.</div>
+      </div>
+    </div>
+    <div class="grid two" style="margin-top:16px">
+      <div class="panel">
+        <div class="panel-head"><h3>YouTube</h3></div>
+        <div id="ytStatus" class="muted">—</div>
+        <div class="row" style="margin-top:10px">
+          <label>الخصوصية
+            <select id="ytPrivacy"><option value="unlisted">unlisted</option><option value="public">public</option><option value="private">private</option></select>
+          </label>
+          <button class="btn primary" id="btnPublish">نشر الحلقة</button>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3>إعلان (Trailer) عبر demo-vid-mcp</h3></div>
+        <div id="trailerStatus" class="muted">—</div>
+        <div class="row" style="margin-top:10px">
+          <label style="flex:1">عنوان الاستوديو<input id="trailerBase" value="http://localhost:8000" /></label>
+          <button class="btn" id="btnTrailer">توليد الإعلان</button>
+        </div>
+      </div>
     </div>
   </section>
 

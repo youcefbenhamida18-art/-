@@ -1,7 +1,7 @@
 {
-  "id": "youcefbenhamida/eye-simulator-dry-run",
-  "title": "Eye Simulator Dry Run",
-  "code_file": "main.py",
+  "id": "youcefbenhamida/aniforge-kaggle-render-farm",
+  "title": "AniForge Kaggle Render Farm",
+  "code_file": "aniforge_kaggle_worker.py",
   "language": "python",
   "kernel_type": "script",
   "is_private": "true",

@@ -1,0 +1,7 @@
+# AniForge — extra packages for the Kaggle worker / publishing machine.
+# The local studio needs none of these (stdlib + requirements.txt is enough).
+-r requirements.txt
+kaggle>=1.6          # push kernels + the 200 GB asset dataset
+# mcpb/uvx are installed as CLIs, not pip deps:
+#   curl -LsSf https://astral.sh/uv/install.sh | sh
+#   uvx mcpb install sandraschi/demo-vid-mcp

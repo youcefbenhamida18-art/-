@@ -118,19 +118,49 @@ open http://localhost:8000/api/docs
 
 ---
 
-## 6) Kaggle / سحابة GPU
+## 6) Kaggle / سحابة GPU — مزرعة تصيير حقيقية
 
-`kaggle_kernel/` الأصلي بقي كما هو. لتشغيل التصيير على Kaggle (GPU مجاني):
+Blender يعمل الآن **على Kaggle** كمزرعة سحب مهام، مع قرص أصول 200 GB مركّب:
 
 ```bash
-pip install -r requirements.txt
-python -m studio.server &            # الواجهة
-python scripts/demo_episode.py       # أو استدعِ API
-# حزمة Blender: nزّل blender من download.blender.org ثم:
-export BLENDER_BIN=./blender-4.2-linux-x64/blender
+# 1) في الاستوديو: ولّد سراً للمزرعة
+python -c "import secrets; print('ANIFORGE_FARM_TOKEN=' + secrets.token_urlsafe(32))" >> .env
+python -m studio.server &            # تبويب «المزرعة والنشر» يعرض أمر الانضمام
+
+# 2) من جهازك: ارفع دفتر Kaggle
+export KAGGLE_USERNAME=... KAGGLE_KEY=...
+python -c "from studio.integrations.kaggle import push_worker; print(push_worker())"
+
+# 3) داخل Kaggle: أضف Secrets ثم شغّل aniforge_kaggle_worker.py
+#    (يثبّت Blender 4.2 · يربط dataset الأصول · ينضم للمزرعة)
+
+# 4) طرفية واحدة تنهي الحلقة وتنشرها
+python scripts/studio_autopilot.py snow-moon-demo --via-farm --publish --privacy unlisted
 ```
 
+انظر **[docs/KAGGLE.md](docs/KAGGLE.md)** (الحدود الفعلية: 200 GB/dataset، 20 GB مخرجات،
+12 ساعة جلسة، 2×T4، 30 ساعة GPU أسبوعياً) و **[docs/FARM.md](docs/FARM.md)**.
+
 أوزان AniSora (Apache-2.0) من HuggingFace/ModelScope، ثم `export ANISORA_HOME=…`.
+
+### النشر التلقائي على يوتيوب
+```bash
+python -m studio.integrations.youtube --auth      # رابط الموافقة (youtube.upload)
+python -m studio.integrations.youtube --code=...  # يطبع YT_REFRESH_TOKEN
+python scripts/studio_autopilot.py snow-moon-demo --skip-render --publish
+```
+رفع Resumable يستأنف من موضع الانقطاع (308 + Range) · مصغّرة تلقائية · جدولة premiere
+عبر `publish_at`. التفاصيل: **[docs/PUBLISHING.md](docs/PUBLISHING.md)**.
+
+### مكتبة الأصول (سياسة 10/10)
+18 مصدراً معتمداً فقط، وبوابة جودة في الكود ترفض أي إدخال < 9/10 أو بلا رخصة.
+الآلاف الفعلية تأتي من فحص قرصك (200 GB): تبويب «الأصول» ← مسار المجلد ← فحص.
+التفاصيل والجدول الكامل: **[docs/ASSETS.md](docs/ASSETS.md)**.
+
+### الإعلان التلقائي (demo-vid-mcp)
+`uvx mcpb install sandraschi/demo-vid-mcp` ثم تبويب «المزرعة والنشر» ← «توليد الإعلان».
+الاستوديو يولّد سكربت الإعلان من واجهته نفسها ويستهلك `demo_vid_generate`.
+انظر **[docs/DEMO_VID_MCP.md](docs/DEMO_VID_MCP.md)**.
 
 ---
 
@@ -141,6 +171,11 @@ export BLENDER_BIN=./blender-4.2-linux-x64/blender
 
 **يحتاج تثبيتاً خارجياً:** AniSora و ComfyUI و Goo وLatentSync وKitsu — الاستوديو يجهّز الأوامر
 والمدخلات ويتحقق من وجودها، ولا يدّعي نتائجها إن لم تكن مثبتة.
+
+**المرحلة الثانية (مضافة):** مزرعة تصيير موزّعة موثّقة الاختبار (سحب مهام + إعادة إدراج تلقائية عند
+انقطاع العامل + رفع مخرجات + أمان رمز)، تكامل Kaggle (دفتر/دفعة أصول 200 GB بحد 50 ملفاً)،
+نشر يوتيوب بـrefresh token (resumable + مصغّرة + premiere)، مكتبة أصول ببوابة 10/10، وbridge
+demo-vid-mcp — 47 اختباراً تمر.
 
 **حدود موضوعية:** إخراج بمستوى Demon Slayer في الإنتاج الحقيقي = فريق + ميزانية (Ufotable تستخدم
 3D للإضاءة والخلفيات ثم ترسم فوقها). هذا الاستوديو يوفّر *خط الإنتاج الرقمي الكامل* ويجعل كل خطوة
@@ -156,10 +191,13 @@ studio/            الاستوديو الكامل (Python + FastAPI + ويب ب
   core/            المخرج + النماذج + التخزين
   pipeline/        npr (المُصيّر) · audio · edit · jobs · blender_jobs
   integrations/    anisora · blender_runner · comfyui · lipsync · kitsu · registry
+                   youtube · kaggle · demo_vid_mcp
   blender/         build_scene.py · aniforge_addon/
   web/             index.html · app.css · app.js
-scripts/           demo_episode.py
-tests/             27 اختباراً
+  farm/            hub.py (بروتوكول المزرعة) · worker.py (العامل)
+  assets/          library.py (بوابة 10/10) · catalogue.json · export.py
+scripts/           demo_episode.py · render_farm.py · studio_autopilot.py
+tests/             47 اختباراً
 blender_script.py  سكربت العيون الأصلي (بقي كما هو — أُعيد استخدام شيدره داخل الاستوديو)
-kaggle_kernel/     نواة Kaggle الأصلية
+kaggle_kernel/     aniforge_kaggle_worker.py (Blender + 200GB + farm) + kernel/dataset metadata
 ```
