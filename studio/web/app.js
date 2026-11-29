@@ -414,6 +414,7 @@
   // ---------------------------------------------------------------- engine
   const RENDERERS = [
     ["aniforge_preview", "AniForge Preview (مدمج)", "مُصيّر NPR داخلي سريع: cel-shading، خطوط حبر، ضباب، جزيئات، LUT — يعمل بدون GPU."],
+    ["fight3d", "Fight 3D (شخصيات مُهيكلة)", "قتال حقيقي: شخصيات GLB بمفاصل وعظام + سيوف + كاميرا سينمائية + سماء مرسومة، فوقه حبر بأنمي — يعمل بدون GPU."],
     ["blender", "Blender EEVEE (headless)", "يبني .blend فعلي لكل لقطة (Toon Node Group + Rigify + Freestyle) ويصيّره عبر Blender CLI."],
     ["goo_engine", "Goo Engine (NPR fork)", "نفس مسار Blender لكن بمحرك Goo Engine المتخصص في الأنمي عند تثبيته."],
     ["anisora", "Index-AniSora V3 (I2V)", "يصيّر الإطار المفتاحي ثم يمرّره لنموذج AniSora لتوليد الحركة (يتطلب GPU و$ANISORA_HOME)."],

@@ -44,6 +44,7 @@ pytest -q        # 27 اختباراً: المُخرج، التخزين، كل �
 |---|---|---|
 | **المخرج** | `studio/core/director.py` | يقرأ الفكرة العربية/الإنجليزية ويستخرج: الأسلوب، الشخصيات وأسماءها، بيت درامي لكل لقطة (beat sheet)، حجم اللقطة، حركة الكاميرا، الـ seed، الحوار، ملاحظات الاستمرارية، قائمة تنفيذ. بدون شبكة، deterministic. |
 | **البيانات** | `studio/core/models.py` · `store.py` | 7 أطقم ألوان/إضاءة إنتاجية (Night Battle, Infinity Castle, Sunset Duel, Wisteria, Snow, Taisho Neon, Shonen Dawn) + مشروع/لقطة/شخصية + تخزين ذرّي على القرص. |
+| **مُصيّر القتال 3D** | `studio/pipeline/{gltf,raster,meshopt,fight,scene3d,fight_shot}.py` | قتال حقيقي بشخصيات مُهيكلة: قارئ GLB بلا أي اعتماديات، هيكل عظمي كامل (Mixamo)، سيوف مبنية هندسياً في يد الشخصية، سماء مرسومة بنجوم وقمر وضباب، أرضية حجرية بمنسّج إجرائي، ظلال cel-banded بلوحة أنمي، حبر `ink_outline`، كاميرا قتال (دولي/أوربت/رجفة عند الضربة)، وحركة جذرية تُقرّب المقاتلَين. ~2.3s/إطار 960×540 على CPU. |
 | **مُصيّر المعاينة** | `studio/pipeline/npr.py` | محرك NPR حقيقي مكتوب من الصفر: cel-shading، خطوط حبر، rim light، ضباب حجمي، جزيئات (ثلج/زهور/شرر)، إطارات تأثير (impact frames)، تدرّج لوني، grain، chromatic aberration، letterbox 2.39:1. ~0.5s/إطار على CPU. |
 | **محرك المهام** | `studio/pipeline/jobs.py` | مزرعة تصيير: لقطة = (صوت → تصيير → تمريرة AI → مزج) مع تقدّم حي وسجل وأخطاء صريحة و fallback موثّق. |
 | **المونتاج** | `studio/pipeline/edit.py` | ffmpeg: مزج الصوت مع ducking، تكوين بطاقات عناوين عربية، انتقالات xfade، تجميع الحلقة + موسيقى. |
@@ -85,6 +86,7 @@ pytest -q        # 27 اختباراً: المُخرج، التخزين، كل �
 
 | Renderer | ينتج ماذا | يحتاج |
 |---|---|---|
+| `fight3d` | قتال 3D حقيقي: شخصيتان مُهيكلتان + سيوف + سماء + كاميرا سينمائية، فوقه حبر وcel — MP4 1280×720 مع صوت | لا شيء (CPU) |
 | `aniforge_preview` | MP4 كامل بجودة NPR 1280×720 مع صوت وموسيقى | لا شيء (CPU) |
 | `blender` | `.blend` لكل لقطة → صور/فيديو عبر Blender CLI + all passes | Blender |
 | `goo_engine` | نفس المسار بمحرك Goo (Cel + Light Groups) | Goo Engine |
@@ -213,7 +215,7 @@ demo-vid-mcp — 47 اختباراً تمر.
 ```
 studio/            الاستوديو الكامل (Python + FastAPI + ويب بدون build)
   core/            المخرج + النماذج + التخزين
-  pipeline/        npr (المُصيّر) · audio · edit · jobs · blender_jobs
+  pipeline/        npr (المُصيّر) · scene3d/fight3d · gltf · raster · audio · edit · jobs · blender_jobs
   integrations/    anisora · blender_runner · comfyui · lipsync · kitsu · registry
                    youtube · kaggle · demo_vid_mcp
   blender/         build_scene.py · aniforge_addon/
@@ -225,3 +227,11 @@ tests/             47 اختباراً
 blender_script.py  سكربت العيون الأصلي (بقي كما هو — أُعيد استخدام شيدره داخل الاستوديو)
 kaggle_kernel/     aniforge_kaggle_worker.py (Blender + 200GB + farm) + kernel/dataset metadata
 ```
+
+
+## لقطة قتال 3D حقيقية (المرحلة 4)
+
+`docs/demo/episode_3d.mp4` — الحلقة كاملة بمحرّك `fight3d`: شخصيتان مُهيكلتان (Soldier
+ضد Michelle) بسيوف، أرضية حجرية، سماء مرسومة بقمر ونجوم، كاميرا قتال، وحبر أنمي فوق
+الـ 3D. البوستر: `docs/demo/fight3d_poster.png`. الأصول تُجلب بـ `make characters`.
+
