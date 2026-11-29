@@ -93,6 +93,30 @@ jobs:
           WAN_ANIMATE_HOME: ${{ secrets.WAN_ANIMATE_HOME }}
           COMFYUI_URL: ${{ secrets.COMFYUI_URL }}
 
+      - name: Restore the last rendered episode (publish-only runs)
+        # artifact لا ينتقل بين التشغيلات؛ عند النشر فقط نسحب آخر حلقة ناجحة
+        if: ${{ inputs.render == false }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RUN=$(gh run list --workflow=studio.yml --status=success --limit 20 \
+                 --json databaseId,createdAt -q '.[0].databaseId' || true)
+          echo "latest successful run: $RUN"
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" -n "episode-$RUN" -D /tmp/last_episode || \
+              gh run download "$RUN" -D /tmp/last_episode || true
+            find /tmp/last_episode -name '*.mp4' -exec sh -c '
+              for f do
+                slug=$(echo "$f" | sed -n "s|.*data/projects/\([^/]*\)/.*|\1|p")
+                [ -z "$slug" ] && slug=snow-moon-demo
+                mkdir -p "data/projects/$slug/renders"
+                cp "$f" "data/projects/$slug/renders/$(basename $f)"
+                echo "restored $f -> data/projects/$slug/renders/"
+              done' sh {} +
+          else
+            echo "::warning title=No episode::لا يوجد تشغيل ناجح سابق — شغّل الرندر أولاً"
+          fi
+
       - name: YouTube auth diagnostic
         # يكشف سبب فشل النشر بدقة (توكن منتهٍ / عميل خاطئ / وضع اختبار) بلا طباعة أي سر
         continue-on-error: true

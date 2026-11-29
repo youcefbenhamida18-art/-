@@ -258,3 +258,27 @@ def test_network_failure_is_reported_as_network(monkeypatch):
                         lambda *a, **k: (_ for _ in ()).throw(OSError("no route to host")))
     diag = yt.diagnose()
     assert diag["step"] == "network"
+
+
+def test_deleted_client_has_its_own_remedy(monkeypatch):
+    """deleted_client لا يُصلح بتعديل سر: يجب عميل OAuth جديد وتوكن جديد."""
+    from studio.integrations import youtube as yt
+
+    monkeypatch.setenv("YT_CLIENT_ID", "cid")
+    monkeypatch.setenv("YT_CLIENT_SECRET", "cs")
+    monkeypatch.setenv("YT_REFRESH_TOKEN", "rt")
+
+    class FakeHTTP(urllib.error.HTTPError):
+        def __init__(self):
+            super().__init__("u", 401, "Unauthorized", {}, None)
+
+        def read(self):
+            return b'{"error": "deleted_client"}'
+
+    monkeypatch.setattr(yt.urllib.request, "urlopen",
+                        lambda *a, **k: (_ for _ in ()).throw(FakeHTTP()))
+    diag = yt.diagnose()
+    assert diag["step"] == "token_refresh"
+    assert "deleted_client" in diag["error"]
+    assert "--auth" in diag["hint"]
+    assert "عميل OAuth جديد" in diag["hint"]
