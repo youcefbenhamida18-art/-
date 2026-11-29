@@ -678,20 +678,24 @@ class PreviewRenderer:
                 md["mid"].ellipse((x - r * 1.05, y - r * 0.62, x + r * 1.05, y + r * 0.62), fill=int(230 * (1 - t * 0.65) * k))
                 md["core"].ellipse((x - r * 0.45, y - r * 0.26, x + r * 0.45, y + r * 0.26), fill=int(255 * (1 - t * 0.8) * k))
             arr = np.zeros((H, W, 3), dtype=np.float32)
+            # Heat ramp: deep orange body → amber mid → *pale gold* core. The core
+            # must never be pure white or the jet reads as a marshmallow, and the
+            # additive light is capped near white so it cannot clip the scene.
             heat = {
-                "body": np.array(mix(self.pal[3], (255, 90, 30), 0.4), dtype=np.float32),
-                "mid": np.array((255, 150, 45), dtype=np.float32),
-                "core": np.array((255, 238, 190), dtype=np.float32),
+                "body": np.array((255, 78, 20), dtype=np.float32),
+                "mid": np.array((255, 138, 34), dtype=np.float32),
+                "core": np.array((255, 214, 132), dtype=np.float32),
             }
-            gain = {"body": 0.85, "mid": 1.05, "core": 1.35}
+            gain = {"body": 0.72, "mid": 0.80, "core": 0.92}
             for key in ("body", "mid", "core"):
                 m = np.asarray(masks[key], dtype=np.float32)[..., None] / 255.0
                 arr = arr + m * heat[key] * gain[key]
-            # soft heat bloom around the jet
+            # soft heat bloom around the jet (also warm, never neutral white)
             blur_src = np.clip(np.asarray(masks["body"], dtype=np.float32) / 255.0, 0, 1)
             blur_img = Image.fromarray((blur_src * 255).astype(np.uint8), "L").filter(ImageFilter.BoxBlur(SS * 6))
             bm = np.asarray(blur_img, dtype=np.float32)[..., None] / 255.0
-            arr = arr + bm * np.array((255, 120, 50), dtype=np.float32) * 0.55
+            arr = arr + bm * np.array((255, 110, 40), dtype=np.float32) * 0.42
+            arr = np.clip(arr, 0, 246)  # keep headroom for the grade
             # additively light the *scene* (not the FX layer) — set in render_frame
             self._flame_add = arr
             d = ImageDraw.Draw(out)
@@ -789,7 +793,12 @@ class PreviewRenderer:
         img = self._fx(img, cam, p, beat_i, beat_n, actors)
         if getattr(self, "_flame_add", None) is not None:
             base = np.asarray(img.convert("RGB"), dtype=np.float32)
-            img = Image.fromarray(np.clip(base + self._flame_add, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+            lit = base + self._flame_add
+            # Soft-knee the additive light: values above 0.86 are compressed toward
+            # 1.0 instead of being clipped, so the scene keeps its gradients.
+            over = np.maximum(lit - 220.0, 0.0)
+            lit = np.where(lit > 220.0, 220.0 + over / (1.0 + over / 70.0), lit)
+            img = Image.fromarray(np.clip(lit, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
             self._flame_add = None
         img = self._camera_crop(img.convert("RGB"), cam)
         return self._post(img, p, frame_idx)

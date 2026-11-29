@@ -154,7 +154,8 @@ def _shot_dir(project_slug: str, shot_code: str) -> Path:
     return STORE.path(project_slug, "renders", shot_code)
 
 
-def render_shot_job(project_slug: str, shot_id: str, *, renderer: str | None = None, with_audio: bool = True):
+def render_shot_job(project_slug: str, shot_id: str, *, renderer: str | None = None, with_audio: bool = True,
+                    stage: str | None = None):
     def _job(job: Job) -> dict:
         project = STORE.load(project_slug)
         shot = STORE.find_shot(project, shot_id)
@@ -223,6 +224,23 @@ def render_shot_job(project_slug: str, shot_id: str, *, renderer: str | None = N
             except Exception as exc:  # noqa: BLE001
                 ai_result = {"backend": "fallback", "error": str(exc), "plan": ai_plan}
                 MANAGER.log(job, f"AI pass skipped: {exc}")
+
+        # ---- 3.5 enhancement stage (ink/bloom/flare/grain) ------------
+        if stage == "enhance" or project.get("engine", {}).get("enhance"):
+            try:
+                from .enhance import EnhanceSettings, enhance_video
+
+                MANAGER.progress(job, 0.86, "enhance")
+                cfg = project.get("engine", {}).get("enhance")
+                settings = EnhanceSettings.from_config(cfg if isinstance(cfg, dict) else None)
+                src = Path(info["video"])
+                enhanced = out / "shot_enhanced.mp4"
+                fps = int(shot.get("fps", project.get("engine", {}).get("fps", 24)))
+                res = enhance_video(src, enhanced, settings, fps=fps)
+                MANAGER.log(job, f"enhanced {res['frames']} frames")
+                info["video"] = str(enhanced)
+            except Exception as exc:  # noqa: BLE001
+                MANAGER.log(job, f"enhance skipped: {exc}")
 
         # ---- 4. mux with score + voice -------------------------------
         MANAGER.progress(job, 0.92, "edit")

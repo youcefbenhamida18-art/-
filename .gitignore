@@ -1,4 +1,8 @@
 # AniForge
+# secrets — never commit real credentials
+.env
+.env.*
+!.env.example
 data/
 data-test/
 .venv/
@@ -23,5 +27,6 @@ data/kaggle_asset_dataset/
 !docs/**/*.png
 !docs/**/*.jpg
 !docs/**/*.mp4
+!docs/**/qa_sheet.png
 # os
 .DS_Store
