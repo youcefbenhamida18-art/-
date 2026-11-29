@@ -55,10 +55,59 @@ def available() -> bool:
     return bool(c["client_id"] and c["client_secret"] and c["refresh_token"])
 
 
+class AuthError(RuntimeError):
+    """A refresh failure that says *which* step failed and what to do about it."""
+
+    def __init__(self, message: str, *, step: str, hint: str, http: int | None = None) -> None:
+        super().__init__(message)
+        self.step = step
+        self.hint = hint
+        self.http = http
+
+    def as_dict(self) -> dict:
+        return {"error": str(self), "step": self.step, "hint": self.hint, "http": self.http}
+
+
+# Google OAuth failure modes → what the owner has to do. The HTTP status alone is
+# not enough: 401 means three very different things depending on the `error` field.
+_OAUTH_HINTS = {
+    "invalid_grant": (
+        "التوافق مرفوض: refresh token منتهٍ أو مُبطَل (أو صادر من عميل OAuth آخر). "
+        "أعد توليده بالأمر: python -m studio.integrations.youtube --auth — "
+        "وتأكد أن تطبيق OAuth في وضع Production وليس Testing (توكنات وضع الاختبار "
+        "تنتهي بعد 7 أيام، وهذا سبب شائع جداً)."
+    ),
+    "invalid_client": (
+        "معرّف/سر العميل غير صحيحين أو لا يطابقان المشروع الذي صدر منه التوكن. "
+        "أعد نسخ YOUTUBE_CLIENT_ID وYOUTUBE_CLIENT_SECRET من نفس عميل OAuth."
+    ),
+    "unauthorized_client": (
+        "العميل غير مصرّح له بنوع المنحة refresh_token — أنشئ عميل OAuth من نوع "
+        "Desktop/Web واضبط شاشة الموافقة (OAuth consent screen)."
+    ),
+    "invalid_request": "طلب التوكن ناقص أو بصيغة خاطئة — تحقق من عدم وجود مسافات/أسطر جديدة في الأسرار.",
+}
+
+
+def _redact(text: str, *secrets: str | None) -> str:
+    for value in secrets:
+        if value and len(value) > 4:
+            text = text.replace(value, f"<{len(value)} chars hidden>")
+    return text
+
+
 def access_token() -> str:
     c = config()
     if not (c["client_id"] and c["client_secret"] and c["refresh_token"]):
-        raise RuntimeError("YouTube not configured: set YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN")
+        missing = [name for name in ("client_id", "client_secret", "refresh_token") if not c[name]]
+        raise AuthError(
+            f"YouTube: الأسرار الناقصة {missing}",
+            step="config",
+            hint=("في GitHub: Settings → Secrets and variables → Actions أضف "
+                  "YOUTUBE_CLIENT_ID وYOUTUBE_CLIENT_SECRET وYOUTUBE_REFRESH_TOKEN. "
+                  "لاحظ أن أسرار القراءة (Environment secrets) لا تُمرَّر لجوب عادي — "
+                  "استخدم Repository secrets."),
+        )
     body = urllib.parse.urlencode({
         "client_id": c["client_id"],
         "client_secret": c["client_secret"],
@@ -66,11 +115,48 @@ def access_token() -> str:
         "grant_type": "refresh_token",
     }).encode()
     req = urllib.request.Request(TOKEN_URL, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        payload = json.loads(resp.read())
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", "replace")
+        try:
+            detail = json.loads(raw)
+        except Exception:  # noqa: BLE001
+            detail = {"error": raw[:200]}
+        code = str(detail.get("error") or detail.get("error_description") or f"http_{exc.code}")
+        hint = _OAUTH_HINTS.get(code.split(":")[0].strip(), "")
+        if not hint:
+            hint = ("تعذّر تجديد التوكن. تحقق أن العميل من النوع الصحيح وأن شاشة الموافقة "
+                    "منشورة (Production)، وأن التوكن صادر عن *نفس* العميل.")
+        raise AuthError(
+            _redact(f"فشل تجديد توكن يوتيوب: {code} (HTTP {exc.code})",
+                    c["client_secret"], c["refresh_token"]),
+            step="token_refresh", hint=hint, http=exc.code) from None
+    except Exception as exc:  # noqa: BLE001
+        raise AuthError(f"تعذّر الوصول إلى oauth2.googleapis.com: {exc}",
+                        step="network", hint="الشبكة محجوبة أو DNS لا يعمل في هذا المشغّل.") from None
     if "access_token" not in payload:
-        raise RuntimeError(f"token refresh failed: {payload}")
+        raise AuthError("رد Google لا يحتوي access_token",
+                        step="token_refresh", hint=str(payload)[:200])
     return payload["access_token"]
+
+
+def diagnose() -> dict:
+    """The step-by-step check to run when publishing fails.
+
+    Order matters: an expired refresh token is the most common cause, so we test
+    it first and report the exact OAuth error rather than a blanket 401.
+    """
+    c = config()
+    out: dict = {"present": {k: bool(c[k]) for k in ("client_id", "client_secret", "refresh_token")},
+                 "token_url": TOKEN_URL}
+    try:
+        out["access_token"] = "ok" if access_token() else "empty"
+        out["scopes_note"] = "توكن صالح — تحقق أن النطاق يشمل youtube.upload"
+    except AuthError as exc:
+        out.update(exc.as_dict())
+    return out
 
 
 def _metadata(title: str, description: str, tags: list[str], privacy: str, *, made_for_kids: bool = False,

@@ -93,6 +93,25 @@ jobs:
           WAN_ANIMATE_HOME: ${{ secrets.WAN_ANIMATE_HOME }}
           COMFYUI_URL: ${{ secrets.COMFYUI_URL }}
 
+      - name: YouTube auth diagnostic
+        # يكشف سبب فشل النشر بدقة (توكن منتهٍ / عميل خاطئ / وضع اختبار) بلا طباعة أي سر
+        continue-on-error: true
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from studio.integrations import youtube as yt
+          for want, have in (("YOUTUBE_CLIENT_ID","YT_CLIENT_ID"),
+                             ("YOUTUBE_CLIENT_SECRET","YT_CLIENT_SECRET"),
+                             ("YOUTUBE_REFRESH_TOKEN","YT_REFRESH_TOKEN")):
+              if os.environ.get(want) and not os.environ.get(have):
+                  os.environ[have] = os.environ[want]
+          print(json.dumps(yt.diagnose(), ensure_ascii=False, indent=2))
+          PY
+
       - name: Run the studio (render → QA → publish)
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
