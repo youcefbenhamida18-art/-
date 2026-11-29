@@ -1,0 +1,15 @@
+# AniForge 3D Studio — runtime requirements (CPU only, no GPU needed)
+fastapi>=0.110
+uvicorn[standard]>=0.27
+pillow>=10.0
+numpy>=1.24
+imageio-ffmpeg>=0.5          # bundled ffmpeg binary
+python-multipart>=0.0.9
+
+# Arabic title cards (optional but recommended)
+arabic-reshaper>=3.0
+python-bidi>=0.4
+
+# dev / tests
+pytest>=8.0
+httpx>=0.27
