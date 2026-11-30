@@ -40,6 +40,10 @@ on:
         description: "رفع الدقة (يستهلك وقت T4)"
         type: string
         default: "0"
+      queue_minutes:
+        description: "أقصى انتظار في طابور Kaggle (دقيقة)"
+        type: string
+        default: "45"
 
 permissions:
   contents: read
@@ -151,6 +155,7 @@ jobs:
           STUDIO_SHOTS: ${{ inputs.shots }}
           STUDIO_NARRATION: ${{ inputs.narration }}
           UPSCALE: ${{ inputs.upscale }}
+          KAGGLE_QUEUE_MINUTES: ${{ inputs.queue_minutes }}
         run: |
           # tee يُظهر السجل لحظياً ويحفظه للأرتيفاكت — لا انتظار أعمى
           if [ "${{ inputs.stage }}" = "all" ]; then
