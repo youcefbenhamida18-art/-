@@ -736,3 +736,10 @@ def test_piper_downloads_are_independent():
 def test_ffmpeg_install_is_attempted_in_kernel():
     src = Path("kaggle/studio_kernel.py").read_text(encoding="utf-8")
     assert "apt-get" in src and "ffmpeg" in src
+
+
+def test_status_distinguishes_missing_kernel_from_error():
+    """«Permission denied» تعني النواة لم تُنشأ بعد، لا خطأ في الصلاحيات."""
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert '"not_created"' in src
+    assert "def list_kernels" in src
