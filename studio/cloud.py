@@ -408,6 +408,42 @@ def trace(slug: str = SLUG) -> dict:
         return {"found": False, "hint": f"ملف تتبع تالف: {exc}"}
 
 
+def raw_status(slug: str = SLUG) -> dict:
+    """كل حقول الحالة كما يعيدها Kaggle — لا نُخمّن لماذا الطابور."""
+    ref = f"{creds_info()['username']}/{slug}"
+    try:
+        status = api().kernels_status(ref)
+    except BaseException as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"[:200]}
+    fields = {}
+    for attr in dir(status):
+        if attr.startswith("_") or attr in ("to_dict", "from_dict"):
+            continue
+        try:
+            value = getattr(status, attr)
+        except Exception:  # noqa: BLE001
+            continue
+        if not callable(value):
+            fields[attr] = value
+    return fields
+
+
+def run_on(alt: str, shots: list[dict] | None = None) -> dict:
+    """دفع + انتظار على نواة باسم آخر — مخرج من طابور عالق."""
+    try:
+        push(alt)
+    except BaseException as exc:  # noqa: BLE001
+        return {"ok": False, "status": "push_failed", "hint": f"{type(exc).__name__}: {exc}"}
+    state = wait(alt, queue_timeout=float(os.environ.get("KAGGLE_QUEUE_MINUTES", "45")) * 60)
+    if not state.get("ok"):
+        return state
+    out = fetch(alt)
+    files = [p for p in out.rglob("*") if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
+    manifest = out / "render_manifest.json"
+    return {"ok": bool(files), "files": [str(f) for f in files],
+            "manifest": str(manifest) if manifest.exists() else None, **state}
+
+
 def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
     """دفع → انتظار → سحب. تُستدعى من مرحلة render في المنسّق."""
     cleared = clear_stale(slug)
@@ -416,6 +452,18 @@ def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
     pushed = push(slug)
     print(f"  ↑ {pushed['pushed']} (T4 مفعّل)", flush=True)
     state = wait(slug)
+    if state.get("status") == "queued_timeout" and os.environ.get("KAGGLE_ALT_SLUG", "1") == "1":
+        alt = f"{slug}-2"
+        print(f"  ↻ الطابور لم يتحرك — أُلغي وأُعيد الدفع إلى نواة أخرى «{alt}»", flush=True)
+        try:
+            api().kernels_cancel(f"{creds_info()['username']}/{slug}")
+        except BaseException:  # noqa: BLE001
+            pass
+        time.sleep(20)
+        alt_state = run_on(alt, shots)
+        if alt_state.get("ok"):
+            return alt_state
+        print(f"  · النواة البديلة أيضاً: {alt_state.get('status')}", flush=True)
     if state.get("hint"):
         print(f"\n⚠ {state['hint']}", flush=True)
     if not state["ok"]:
@@ -430,6 +478,9 @@ def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
             print("\n=== نوى نشِطة على حسابك الآن ===", flush=True)
             for item in active:
                 print(f"  · {item}", flush=True)
+        print("\n=== حالة Kaggle الخام ===", flush=True)
+        print(json.dumps(raw_status(slug), ensure_ascii=False, indent=2, default=str)[:1500],
+              flush=True)
         logs = kernel_logs(slug)
         tr = trace(slug)
         print("\n=== سجلّات نواة Kaggle (آخر سطور) ===", flush=True)
