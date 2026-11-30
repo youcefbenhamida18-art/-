@@ -554,3 +554,25 @@ def test_kernel_has_stages_for_every_medium():
     text = cloud.KERNEL.read_text(encoding="utf-8")
     for stage in ("stage_story", "stage_render", "stage_audio", "stage_lipsync", "stage_edit"):
         assert f"def {stage}" in text, stage
+
+
+# ── خطأ 400: نقرأ السبب بدل «HTTP Error 400» ────────────────────────────
+def test_comfy_explains_rejections():
+    src = Path("studio/bus/comfy.py").read_text(encoding="utf-8")
+    assert "def explain_http_error" in src
+    assert "node_errors" in src, "ComfyUI يشرح الرفض في node_errors"
+    assert "HTTPError" in src
+
+
+def test_graph_is_validated_against_server_object_info():
+    """الرسم المرفوض كلّف 200 ثانية تنزيل — الفحص قبله مجاني."""
+    from studio.bus import comfy
+    info = {"UNETLoader": {"input": {"required": {
+        "unet_name": [["a.safetensors"]], "weight_dtype": [["default", "fp8"]]}}}}
+    bad = {"1": {"class_type": "UNETLoader",
+                 "inputs": {"unet_name": "b.safetensors", "weight_dtype": "zzz"}}}
+    problems = comfy.validate(bad, info)
+    assert len(problems) == 2
+    fixed, notes = comfy.repair(bad, info)
+    assert fixed["1"]["inputs"]["unet_name"] == "a.safetensors"
+    assert len(notes) == 2

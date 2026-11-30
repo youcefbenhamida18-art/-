@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -178,23 +179,130 @@ REQUIRED = {
 }
 
 
-def submit(graph: dict, *, wait=True, timeout=3600.0, required=()) -> dict:
+def explain_http_error(exc: "urllib.error.HTTPError") -> str:
+    """ComfyUI يضع سبب رفض الرسم في جسم الرد — نقرأه بدل «HTTP Error 400»."""
+    try:
+        body = exc.read().decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        body = ""
+    try:
+        payload = json.loads(body)
+    except Exception:  # noqa: BLE001
+        return f"ComfyUI رفض الرسم ({exc.code}): {body[:1500] or exc.reason}"
+    lines = []
+    err = payload.get("error") or {}
+    if isinstance(err, dict) and err.get("message"):
+        lines.append(err["message"])
+        if err.get("details"):
+            lines.append(str(err["details"]))
+    for node_id, node in (payload.get("node_errors") or {}).items():
+        cls = node.get("class_type", "?")
+        for item in node.get("errors", []):
+            detail = item.get("details") or ""
+            lines.append(f"العقدة {node_id} ({cls}): {item.get('message', '')} {detail}".strip())
+    return "ComfyUI رفض الرسم:\n  " + "\n  ".join(lines or [body[:1500]])
+
+
+def validate(graph: dict, info: dict | None = None) -> list[str]:
+    """يفحص الرسم مقابل `/object_info` قبل الإرسال.
+
+    يمسك بالضبط ما يرفضه الخادم بعد 200 ثانية تنزيل: عقدة غير موجودة، مُدخل
+    إلزامي ناقص، قيمة غير مسموحة (اسم ملف غير منزّل)، أو وصلة إلى عقدة وهمية.
+    """
+    info = info if info is not None else object_info()
+    problems: list[str] = []
+    for node_id, node in graph.items():
+        cls = node.get("class_type")
+        spec = info.get(cls)
+        if spec is None:
+            problems.append(f"{node_id}: العقدة {cls} غير موجودة على الخادم")
+            continue
+        given = node.get("inputs", {})
+        required = (spec.get("input") or {}).get("required") or {}
+        for name in required:
+            if name not in given:
+                problems.append(f"{node_id} ({cls}): المُدخل الإلزامي «{name}» ناقص")
+        for name, value in given.items():
+            declared = (spec.get("input") or {}).get("required", {}).get(name) or \
+                       (spec.get("input") or {}).get("optional", {}).get(name)
+            if not declared:
+                problems.append(f"{node_id} ({cls}): المُدخل «{name}» غير معروف للعقدة")
+                continue
+            choices = declared[0] if isinstance(declared, list) and declared else None
+            if isinstance(choices, list) and choices and isinstance(choices[0], str):
+                if isinstance(value, str) and value not in choices:
+                    hint = ", ".join(choices[:6])
+                    problems.append(
+                        f"{node_id} ({cls}): «{name}» = {value!r} غير متاح — المتاح: {hint}")
+            if (isinstance(value, list) and len(value) == 2 and isinstance(value[0], str)
+                    and value[0] not in graph):
+                problems.append(f"{node_id} ({cls}): «{name}» يشير إلى عقدة غير موجودة {value[0]}")
+    return problems
+
+
+def repair(graph: dict, info: dict | None = None) -> tuple[dict, list[str]]:
+    """يُصلح الرسم من مواصفات الخادم نفسه — لا بتخمين مكتوب بيدي.
+
+    يحذف مُدخلاً لا تعرفه العقدة، ويقود قيمة غير مسموحة إلى أول قيمة يقبلها
+    الخادم، ويملأ مُدخلاً إلزامياً ناقصاً من قيمته الافتراضية إن وُجدت.
+    """
+    info = info if info is not None else object_info()
+    fixed = json.loads(json.dumps(graph))
+    notes: list[str] = []
+    for node_id, node in fixed.items():
+        spec = info.get(node.get("class_type"))
+        if not spec:
+            continue
+        inputs = (spec.get("input") or {})
+        allowed = {**inputs.get("required", {}), **inputs.get("optional", {})}
+        given = node.setdefault("inputs", {})
+        for name in list(given):
+            if name not in allowed:
+                del given[name]
+                notes.append(f"{node_id} {node['class_type']}: حُذف المُدخل غير المعروف «{name}»")
+        for name, declared in inputs.get("required", {}).items():
+            choices = declared[0] if isinstance(declared, list) and declared else None
+            if name in given:
+                value = given[name]
+                if (isinstance(choices, list) and choices and isinstance(choices[0], str)
+                        and isinstance(value, str) and value not in choices):
+                    given[name] = choices[0]
+                    notes.append(f"{node_id} {node['class_type']}: «{name}» → {choices[0]!r}")
+            elif isinstance(choices, list) and choices and isinstance(choices[0], str):
+                given[name] = choices[0]
+                notes.append(f"{node_id} {node['class_type']}: أُضيف «{name}» = {choices[0]!r}")
+            elif isinstance(declared, list) and len(declared) > 1 and isinstance(declared[1], dict):
+                default = declared[1].get("default")
+                if default is not None:
+                    given[name] = default
+                    notes.append(f"{node_id} {node['class_type']}: أُضيف «{name}» = {default!r}")
+    return fixed, notes
+
+
+def submit(graph: dict, *, wait=True, timeout=3600.0, required=(), strict=True) -> dict:
     if not available():
         raise ConnectionError(
             f"ComfyUI غير مشغّل على {base_url()} — شغّله: python main.py --listen 0.0.0.0")
+    info = object_info()
     if required:
-        info = object_info()
         missing = [n for n in required if n not in info]
         if missing:
             raise LookupError(
                 "عقد ناقصة: " + ", ".join(missing) +
                 " — ثبّت الإضافة (ComfyUI-AnimateDiff-Evolved / ComfyUI_IPAdapter_plus / "
                 "ComfyUI-VideoHelperSuite). لن أستبدلها ببديل مكتوب بيدي.")
+    if strict:
+        problems = validate(graph, info)
+        if problems:
+            raise ValueError("الرسم لا يطابق ما يقبله الخادم:\n  " + "\n  ".join(problems))
     payload = {"prompt": graph, "client_id": uuid.uuid4().hex}
     req = urllib.request.Request(f"{base_url()}/prompt", data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        queued = json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            queued = json.loads(r.read())
+    except urllib.error.HTTPError as exc:
+        raise ValueError(explain_http_error(exc)) from exc
     result = {"prompt_id": queued.get("prompt_id"), "queued": bool(queued.get("prompt_id")),
               "raw": queued}
     if wait and result["prompt_id"]:
@@ -204,7 +312,13 @@ def submit(graph: dict, *, wait=True, timeout=3600.0, required=()) -> dict:
                                         timeout=20) as r:
                 hist = json.loads(r.read())
             if result["prompt_id"] in hist:
-                out = hist[result["prompt_id"]].get("outputs", {})
+                entry = hist[result["prompt_id"]]
+                out = entry.get("outputs", {})
+                status = (entry.get("status") or {})
+                if status.get("status_str") == "error":
+                    raise RuntimeError("ComfyUI أنهى بالخطأ: " +
+                                       json.dumps(status.get("messages", []),
+                                                  ensure_ascii=False)[:1500])
                 result["files"] = [item for node in out.values()
                                    for item in (node.get("gifs") or node.get("images")
                                                 or node.get("videos") or [])]
