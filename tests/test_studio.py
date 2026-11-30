@@ -275,3 +275,28 @@ def test_ci_installs_kaggle_library():
     text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
     assert "kaggle>=1.6" in text or '"kaggle' in text
     assert "import kaggle" in text, "يجب التحقق من الاستيراد بعد التثبيت"
+
+
+def test_ci_installs_kaggle_undeclared_dependency():
+    """kaggle يستورد `six` دون إعلانه — ظهور ModuleNotFoundError في CI حقيقي."""
+    text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
+    assert "six" in text, "six مطلوب لأن حزمة kaggle تستورده بلا إعلان"
+    assert 'exit 1' in text, "فشل التثبيت يجب أن يوقف الخطوة لا أن يُبتلع"
+
+
+def test_kaggle_imports_with_token_env(monkeypatch):
+    """وجود KAGGLE_API_TOKEN يجعل KaggleApi قابلة للاستخدام (لا OAuth تفاعلي)."""
+    from kaggle.api.kaggle_api_extended import KaggleApi  # type: ignore
+
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "x" * 37)
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", "/tmp/kgtest")
+    Path("/tmp/kgtest").mkdir(exist_ok=True)
+    Path("/tmp/kgtest/access_token").write_text("x" * 37)
+    api = KaggleApi()
+    try:
+        api.authenticate()
+    except Exception as exc:  # noqa: BLE001
+        # kaggle 2.x يتحقق من التوكن عبر الشبكة (IntrospectToken) — محجوبة هنا
+        if "SSL" in str(exc) or "Connection" in str(exc) or "MaxRetry" in str(exc):
+            pytest.skip("لا شبكة لـapi.kaggle.com في هذه البيئة")
+        raise
