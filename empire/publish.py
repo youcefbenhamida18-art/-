@@ -57,6 +57,11 @@ def access_token() -> str:
             raise PublishError(
                 "refresh token مرفوض (invalid_grant): انتهت صلاحيته أو أُلغي. "
                 "أعد توليده من OAuth Playground بنفس client id.") from exc
+        if "insufficient" in text.lower() or "PERMISSION_DENIED" in text:
+            raise PublishError(
+                "التوكن لا يحمل صلاحية الرفع (insufficient authentication scopes). "
+                "شغّل tools/yt_authorize.py بـSCOPE=upload وضع الناتج في "
+                "YT_REFRESH_TOKEN — التوكن الحالي للقراءة فقط.") from exc
         if "invalid_client" in text:
             raise PublishError(
                 "client id/secret غير مطابقين للتوكن. تأكد أنهما من نفس التطبيق.") from exc
