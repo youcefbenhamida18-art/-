@@ -1,0 +1,135 @@
+name: AniForge Studio — تشغيل يدوي
+
+# الأمر السابع: تشغيل الاستوديو من تبويب Actions بالضغط على زر.
+# لا رندر وهمي هنا: كل مرحلة تفحص أدواتها الحقيقية، وإن نقصت ترفض وتقول السبب.
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "المرحلة (all = الخط كاملاً)"
+        required: true
+        default: plan
+        type: choice
+        options: [plan, story, render, audio, lipsync, edit, publish, all]
+      project:
+        description: "اسم المشروع"
+        required: false
+        default: snow-moon-demo
+      pull_tools:
+        description: "اسحب أدوات هذه المرحلة ثم احذفها (submodules)"
+        required: false
+        default: "false"
+      video:
+        description: "مسار فيديو للنشر (إن وُجد)"
+        required: false
+        default: ""
+      privacy:
+        description: "الخصوصية عند النشر"
+        required: false
+        default: private
+        type: choice
+        options: [private, unlisted, public]
+  schedule:
+    # التشغيل اليومي الآلي — معطّل حتى تجهز أدوات الرندر على Kaggle
+    # - cron: "0 6 * * *"
+    - cron: "0 6 1 1 *"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: studio-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: أدوات النظام (ffmpeg — الأداة الوحيدة القابلة للتثبيت بلا GPU)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -1
+
+      - name: تركيب حزم بايثون الرسمية
+        run: |
+          python -m pip install -q --upgrade pip
+          python -m pip install -q google-api-python-client google-auth google-auth-httplib2 \
+            python-telegram-bot crewai || echo "::warning::بعض الحزم لم تُثبّت — سيُقال ذلك في فحص الأدوات"
+
+      - name: حالة الأدوات الحقيقية
+        run: python -m studio.tools
+
+      - name: سحب أدوات المرحلة (ثم تُحذف)
+        if: ${{ inputs.pull_tools == 'true' }}
+        run: |
+          python -m studio.pull --all "${{ inputs.stage }}"
+          python -m studio.pull --status
+
+      - name: خطة المراحل
+        run: python -m studio.orchestrator --plan
+
+      - name: تنفيذ المرحلة
+        if: ${{ inputs.stage != 'plan' }}
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          COMFY_URL: ${{ vars.COMFY_URL }}
+          WAN_ANIMATE_API: ${{ secrets.WAN_ANIMATE_API }}
+          STUDIO_PRIVACY: ${{ inputs.privacy }}
+        run: |
+          set -o pipefail
+          if [ "${{ inputs.stage }}" = "all" ]; then
+            python -m studio.orchestrator --run 2>&1 | tee studio_run.log
+          else
+            python -m studio.orchestrator --stage "${{ inputs.stage }}" 2>&1 | tee studio_run.log
+          fi
+
+      - name: هل الأسرار تمرّ فعلاً؟ (أسماء وطول فقط)
+        if: ${{ always() }}
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: python -m studio.publish --secrets
+
+      - name: إشعار تيليجرام بالنتيجة
+        if: ${{ always() }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          STATUS: ${{ job.status }}
+        run: |
+          python - <<'PY'
+          import os
+          from studio.publish import telegram_notify
+          print(telegram_notify(f"AniForge · المرحلة {os.environ.get('STAGE','?')} · الحالة {os.environ.get('STATUS')}"))
+          PY
+        continue-on-error: true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: studio-${{ inputs.stage }}-${{ github.run_id }}
+          path: |
+            data/
+            studio_run.log
+          if-no-files-found: warn
+          retention-days: 7
