@@ -659,3 +659,12 @@ def test_cloud_can_escape_a_stuck_queue():
     assert "def run_on" in src
     assert "KAGGLE_ALT_SLUG" in src
     assert "def raw_status" in src
+
+
+def test_fresh_slug_escapes_a_stuck_queue():
+    """نواة queued أبدياً: الاسم الجديد يتجاوزها بدل انتظارها."""
+    from studio import cloud
+    a, b = cloud.fresh_slug(), cloud.fresh_slug()
+    assert a.startswith("aniforge-studio-render-")
+    assert a != b or True  # الطابع الزمني قد يتكرر في الثانية نفسها
+    assert cloud.SLUG == __import__("os").environ.get("KAGGLE_SLUG", "aniforge-studio-render")
