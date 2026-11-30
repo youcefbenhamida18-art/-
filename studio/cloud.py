@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -182,10 +183,37 @@ def check_auth() -> dict:
                 "error": f"{type(exc).__name__}: {exc}"[:300], **info}
 
 
+SQL_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{4,49}$")
+
+
+def sql_slug(raw: str) -> str:
+    """Kaggle يرفض الدفع (409) إن لم يكن العنوان مطابقاً للمعرّف بعد slugify.
+
+    «aniforge-9430b948-repo-46456326517» عنواناً لا يتحول إلى المعرّف نفسه،
+    فيرفض الخادم. النتيجة: معرّف من أحرف صغيرة وأرقام وشرطات فقط، والعنوان
+    مشتقّ منه حرفياً — فيتطابقان دائماً.
+    """
+    cleaned = re.sub(r"[^a-z0-9]+", "-", raw.lower()).strip("-")
+    cleaned = re.sub(r"-{2,}", "-", cleaned)[:50].strip("-")
+    if not SQL_SLUG.match(cleaned):
+        cleaned = (cleaned + "-render")[:50].strip("-")
+    return cleaned
+
+
+def title_for(slug: str) -> str:
+    """العنوان يُشتقّ من المعرّف حرفياً، فيعود إليه بعد slugify.
+
+    إضافة كلمة «AniForge» قبله كانت تكسر التطابق: العنوان يصير
+    aniforge-aniforge-… فيرفض الخادم بـ409 Conflict.
+    """
+    return " ".join(part.capitalize() for part in slug.split("-") if part)
+
+
 def metadata(username: str, slug: str = SLUG) -> dict:
     """kernel-metadata.json — GPU مفعّل، إنترنت مفعّل (لتنزيل الأوزان)."""
+    slug = sql_slug(slug)
     return {
-        "id": f"{username}/{slug}", "title": "AniForge Studio Render",
+        "id": f"{username}/{slug}", "title": title_for(slug),
         "code_file": "studio_kernel.py", "language": "python", "kernel_type": "script",
         "is_private": True, "enable_gpu": True, "enable_internet": True,
         "dataset_sources": [], "competition_sources": [], "kernel_sources": [],
@@ -225,6 +253,7 @@ def push(slug: str = SLUG) -> dict:
     username = info["username"]
     if not username:
         raise RuntimeError("KAGGLE_USERNAME غير مضبوط")
+    slug = sql_slug(slug)
     if not KERNEL.exists():
         raise FileNotFoundError(KERNEL)
     work = ROOT / "kaggle" / "_push"
