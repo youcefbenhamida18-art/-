@@ -13,7 +13,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KERNEL = ROOT / "kaggle" / "studio_kernel.py"
-SLUG = "aniforge-studio-render"
+SLUG = os.environ.get("KAGGLE_SLUG", "aniforge-studio-render")
+
+
+def fresh_slug(base: str | None = None) -> str:
+    """اسم نواة جديد تماماً.
+
+    نواة عالقة في الطابور تبقى معلّقة أبداً؛ الاسم الجديد يتجاوزها بلا انتظار.
+    """
+    base = base or SLUG
+    return f"{base}-{int(time.time()) % 100000}"
 
 
 def creds_info() -> dict:
@@ -453,7 +462,7 @@ def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
     print(f"  ↑ {pushed['pushed']} (T4 مفعّل)", flush=True)
     state = wait(slug)
     if state.get("status") == "queued_timeout" and os.environ.get("KAGGLE_ALT_SLUG", "1") == "1":
-        alt = f"{slug}-2"
+        alt = fresh_slug(slug)
         print(f"  ↻ الطابور لم يتحرك — أُلغي وأُعيد الدفع إلى نواة أخرى «{alt}»", flush=True)
         try:
             api().kernels_cancel(f"{creds_info()['username']}/{slug}")

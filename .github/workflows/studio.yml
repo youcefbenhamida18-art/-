@@ -40,6 +40,10 @@ on:
         description: "رفع الدقة (يستهلك وقت T4)"
         type: string
         default: "0"
+      slug:
+        description: "اسم نواة Kaggle (فارغ = الافتراضي؛ تغييره يتجاوز طابوراً عالقاً)"
+        type: string
+        default: ""
       queue_minutes:
         description: "أقصى انتظار في طابور Kaggle (دقيقة)"
         type: string
@@ -156,6 +160,7 @@ jobs:
           STUDIO_NARRATION: ${{ inputs.narration }}
           UPSCALE: ${{ inputs.upscale }}
           KAGGLE_QUEUE_MINUTES: ${{ inputs.queue_minutes }}
+          KAGGLE_SLUG: ${{ inputs.slug != '' && inputs.slug || format('aniforge-{0}', github.run_id) }}
         run: |
           # tee يُظهر السجل لحظياً ويحفظه للأرتيفاكت — لا انتظار أعمى
           if [ "${{ inputs.stage }}" = "all" ]; then
