@@ -736,3 +736,19 @@ def test_piper_downloads_are_independent():
 def test_ffmpeg_install_is_attempted_in_kernel():
     src = Path("kaggle/studio_kernel.py").read_text(encoding="utf-8")
     assert "apt-get" in src and "ffmpeg" in src
+
+
+def test_status_distinguishes_missing_kernel_from_error():
+    """«Permission denied» تعني النواة لم تُنشأ بعد، لا خطأ في الصلاحيات."""
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert '"not_created"' in src
+    assert "def list_kernels" in src
+
+
+def test_restore_refuses_to_touch_dirty_index():
+    """`--restore` محا تعديلات فعلية مرة — لأنه يكتب في فهرس git بلا فحص."""
+    from studio import pull
+    src = Path("studio/pull.py").read_text(encoding="utf-8")
+    assert "def restore(*, unsafe: bool = False)" in src
+    assert "diff\", \"--cached\"" in src or "--cached" in src
+    assert callable(pull.restore)

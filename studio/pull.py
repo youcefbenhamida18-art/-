@@ -34,8 +34,21 @@ def lock() -> dict:
     return rows
 
 
-def restore() -> int:
-    """`.gitignore` فيه tools/* فتعامل git مع المؤشرات كأنها محذوفة عند `git add -A`."""
+def restore(*, unsafe: bool = False) -> int:
+    """`.gitignore` فيه tools/* فتعامل git مع المؤشرات كأنها محذوفة عند `git add -A`.
+
+    تحذير: هذا يكتب في فهرس git. إن كان الفهرس يحمل تعديلات غير مُلتزمة
+    نرفض العمل — لأن استدعاءها قبل commit محا تعديلات فعلية مرة واحدة.
+    """
+    if not unsafe:
+        staged = subprocess.run(["git", "diff", "--cached", "--name-only"],
+                                cwd=str(ROOT), capture_output=True, text=True).stdout.split()
+        changed = [p for p in staged if not p.startswith("tools/")]
+        if changed:
+            print("  ✋ رُفض --restore: الفهرس فيه تعديلات غير مُلتزمة "
+                  f"({len(changed)} ملف). التزم أولاً، أو استخدم --unsafe.",
+                  flush=True)
+            return 0
     rows = lock()
     count = 0
     for key, row in rows.items():
@@ -116,7 +129,8 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__)
         return 0
     if argv[0] == "--restore":
-        print(f"أُعيدت {restore()} مؤشرات")
+        count = restore(unsafe="--unsafe" in argv)
+        print(f"أُعيدت {count} مؤشرات" if count else "لم يُغيَّر شيء")
         return 0
     if argv[0] == "--status":
         rows = status()

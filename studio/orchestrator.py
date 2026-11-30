@@ -85,14 +85,22 @@ def _kernel_status(ctx: dict) -> StageResult:
     """حالة نواة Kaggle كما هي — بلا دفع ولا انتظار. دقيقة واحدة."""
     info = cloud.raw_status()
     info["active"] = cloud.active_kernels()
+    info["kernels"] = cloud.list_kernels()
     state = cloud.norm_state(info.get("status", "unknown"))
     DATA.mkdir(exist_ok=True)
     (DATA / "kaggle_status.json").write_text(
         json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     busy = [a for a in info["active"] if not a.get("error")]
-    detail = f"Kaggle: {state} · نوى نشِطة: {len(busy)}"
+    detail = f"Kaggle: {state} (النواة {cloud.SLUG}) · نوى نشِطة: {len(busy)}"
     for item in busy:
-        detail += f"\n  · {item['ref']} = {item['state']}"
+        detail += f"\n  · نشِطة: {item['ref']} = {item['state']}"
+    others = [k for k in info["kernels"] if "ref" in k]
+    if others:
+        detail += f"\n  نواك ({len(others)}):"
+        for kernel in others[:10]:
+            detail += f"\n    - {kernel['ref']} = {kernel.get('state', '?')}"
+    if info.get("detail"):
+        detail += f"\n  ملاحظة: {info['detail']}"
     if state in ("queued", "running"):
         detail += "\n→ النواة تعمل فعلاً: انتظر انتهاءها في Kaggle ثم شغّل stage=fetch."
     return StageResult("status", True, detail)
