@@ -1,11 +1,11 @@
 name: Empire Daily
 
 # فيديو يومي: سلطان من الدولة الإسلامية بالترتيب — طويل 10د + قصير 2.5د
-# يُنتج على Kaggle T4 (MoneyPrinterTurbo) ويُنشر على يوتيوب مباشرة.
+# الإنتاج على Kaggle T4 عبر MoneyPrinterTurbo، ثم النشر على يوتيوب مباشرة.
 
 on:
   schedule:
-    # 06:00 UTC = 07:00 في الجزائر — ينشر قبل بداية اليوم
+    # 06:00 UTC = 07:00 في الجزائر
     - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
@@ -18,15 +18,15 @@ on:
         type: string
         default: ""
       long_form:
-        description: "فيديو طويل 10 دقائق"
+        description: "فيديو طويل (1 نعم)"
         type: string
         default: "1"
       short_form:
-        description: "فيديو قصير 2.5 دقيقة"
+        description: "فيديو قصير (1 نعم)"
         type: string
         default: "1"
       publish:
-        description: "نشر على يوتيوب (1 نعم)"
+        description: "نشر على يوتيوب (1 نعم، 0 إنتاج فقط)"
         type: string
         default: "1"
       stage:
@@ -38,10 +38,20 @@ on:
 permissions:
   contents: read
   actions: read
+  issues: write
 
 concurrency:
   group: empire-daily
   cancel-in-progress: false
+
+env:
+  # على cron تكون inputs فارغة — الافتراضي "all" لا ""
+  STAGE: ${{ github.event.inputs.stage || 'all' }}
+  DAY: ${{ github.event.inputs.day || '' }}
+  IDX: ${{ github.event.inputs.index || '' }}
+  LONG: ${{ github.event.inputs.long_form || '1' }}
+  SHORT: ${{ github.event.inputs.short_form || '1' }}
+  PUBLISH: ${{ github.event.inputs.publish || '1' }}
 
 jobs:
   empire:
@@ -70,20 +80,17 @@ jobs:
         run: python -m pytest tests/ -q
 
       - name: خطة اليوم
-        env:
-          EMPIRE_DAY: ${{ inputs.day }}
-          EMPIRE_INDEX: ${{ inputs.index }}
         run: |
-          python -m empire.runner --plan \
-            ${EMPIRE_DAY:+--day "$EMPIRE_DAY"} \
-            ${EMPIRE_INDEX:+--index "$EMPIRE_INDEX"} | tee empire_plan.json
+          mkdir -p data
+          python -m empire.runner --plan ${DAY:+--day "$DAY"} ${IDX:+--index "$IDX"} \
+            | tee data/empire_plan.json
 
       - name: تحقق من اعتماد Kaggle
         if: always()
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-        run: python tools/kaggle_probe.py
+        run: python tools/kaggle_probe.py | tee /tmp/probe.txt || true
 
       - name: فحص يوتيوب
         env:
@@ -92,69 +99,64 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: |
           mkdir -p data
-          python -m empire.runner --check | tee data/youtube_check.json || true
+          python -m empire.runner --check > data/youtube_check.json 2>/dev/null || true
           python - <<'EOF' || true
           import json, pathlib
-          raw = pathlib.Path("data/youtube_check.json").read_text(encoding="utf-8", errors="replace")
+          p = pathlib.Path("data/youtube_check.json")
           try:
-              data = json.loads(raw)
+              d = json.loads(p.read_text(encoding="utf-8", errors="replace"))
           except Exception:
-              data = {"parse": "failed", "raw": raw[:800]}
-          print("YOUTUBE_OK:", data.get("ok"), "| TITLE:", data.get("title"), "| ERR:", str(data.get("error"))[:300])
+              d = {"ok": None, "raw": p.read_text(errors="replace")[:400] if p.exists() else "no file"}
+          print("YOUTUBE_OK:", d.get("ok"), "| TITLE:", d.get("title"), "| ERR:", str(d.get("error"))[:300])
           EOF
 
       - name: كتابة السكربتين
-        env:
-          EMPIRE_DAY: ${{ inputs.day }}
-          EMPIRE_INDEX: ${{ inputs.index }}
         run: |
-          python -m empire.runner --script \
-            ${EMPIRE_DAY:+--day "$EMPIRE_DAY"} \
-            ${EMPIRE_INDEX:+--index "$EMPIRE_INDEX"}
+          python -m empire.runner --script ${DAY:+--day "$DAY"} ${IDX:+--index "$IDX"}
 
       - name: إنتاج على Kaggle
-        if: ${{ inputs.stage == 'all' || inputs.stage == 'produce' }}
+        if: ${{ env.STAGE == 'all' || env.STAGE == 'produce' }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          EMPIRE_DAY: ${{ inputs.day }}
-          EMPIRE_INDEX: ${{ inputs.index }}
-          EMPIRE_LONG: ${{ inputs.long_form }}
-          EMPIRE_SHORT: ${{ inputs.short_form }}
-          EMPIRE_PUBLISH: ${{ inputs.publish }}
+          EMPIRE_DAY: ${{ env.DAY }}
+          EMPIRE_INDEX: ${{ env.IDX }}
+          EMPIRE_LONG: ${{ env.LONG }}
+          EMPIRE_SHORT: ${{ env.SHORT }}
+          EMPIRE_PUBLISH: ${{ env.PUBLISH }}
         run: |
-          python -u -m empire.runner --push --wait --fetch 2>&1 | tee empire_run.log
-          exit ${PIPESTATUS[0]}
+          set -o pipefail
+          python -u -m empire.runner --push --wait --fetch 2>&1 | tee data/empire_run.log
 
-      - name: اطبع آخر السجل في الملخص
-        if: ${{ always() }}
-        run: python -m studio.logtail --lines 40 || true
+      - name: اكتب التقرير على Issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          PROBE_OUT: ${{ '' }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p data
+          cp /tmp/probe.txt data/probe.txt 2>/dev/null || true
+          python tools/report.py || true
 
       - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
+        if: always()
         with:
-          name: empire-${{ github.run_id }}
+          name: empire
           path: |
-            empire_plan.json
-            empire_run.log
+            data/*.json
+            data/empire_run.log
+            data/probe.txt
             data/script_long.txt
             data/script_short.txt
-            data/scripts.json
             data/empire_out/**
-            data/kernel_trace.json
           if-no-files-found: warn
           retention-days: 14
-
-      - name: تشخيص
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: diagnose
-          path: |
-            data/youtube_check.json
-            data/*.json
-          if-no-files-found: ignore
-          retention-days: 3

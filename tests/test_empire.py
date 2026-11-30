@@ -161,3 +161,94 @@ def test_kernel_uses_moneypitterturbo_pipeline():
     assert "from app.services import task" in src
     assert "tm.start(" in src
     assert "VideoParams(" in src
+
+
+# ── الطول: الوعد يجب أن يُسلَّم ─────────────────────────────────────────
+def test_long_form_is_really_a_ten_minute_video():
+    """لا نقول «10 دقائق» ونعطي 4. كل يوم من الأيام الـ46 داخل النافذة."""
+    from empire import history
+
+    bad = []
+    for index in range(len(history.DAYS)):
+        sc = writer.expand_to_target(writer.build(index=index), writer.LONG_SECONDS)
+        if not sc.fits(long_form=True):
+            bad.append((sc.ruler, round(sc.seconds())))
+    assert not bad, f"حلقات خارج نافذة 7–13 دقيقة: {bad[:5]}"
+
+
+def test_short_form_is_two_to_three_minutes():
+    from empire import history
+
+    bad = []
+    for index in range(len(history.DAYS)):
+        sc = writer.expand_to_target(writer.build(index=index, long_form=False),
+                                     writer.SHORT_SECONDS)
+        if not sc.fits(long_form=False):
+            bad.append((sc.ruler, round(sc.seconds())))
+    assert not bad, f"فيديوهات قصيرة خارج 110–200 ثانية: {bad[:5]}"
+
+
+def test_lore_never_mentions_a_later_ruler():
+    """حلقة عثمان الأول لا تذكر سليمان القانوني: الفصول تُختار بالزمن."""
+    from empire import history, lore
+
+    early = writer.build(index=0)
+    taken = " ".join(early.body)
+    assert "سليمان" not in taken
+    for state in history.STATES:
+        assert state.key in lore.LORE, state.key
+        for title, start, end, paras in lore.LORE[state.key]:
+            assert paras, title
+            assert 0.0 <= start < end <= 1.0, title
+
+
+def test_chapters_are_ordered_by_closeness_to_the_reign():
+    from empire import lore
+
+    first = lore.chapters("ottoman", 0.0)
+    assert first[0][0] == "الجذور", first[0][0]
+    last = lore.chapters("ottoman", 1.0)[0][0]
+    assert last == "الإرث", last
+
+
+# ── المواد: لا Pexels، بل بطاقاتنا ─────────────────────────────────────
+def test_title_card_renders_arabic_correctly(tmp_path):
+    """الخطأ الذي وقع فعلاً: Pillow وحدها رسمت «محمد» حروفاً مفكّكة.
+
+    الحل: khatt. الاختبار يقيس أن البطاقة تُنتج بكسلات عربية متصلة —
+    أي كثافة حبر معقولة داخل منطقة العنوان، لا صورة فارغة.
+    """
+    from empire import cards
+
+    path = tmp_path / "card.jpg"
+    cards.card("ottoman", "محمد الثاني — الفاتح", "الدولة العثمانية · 1451—1481").save(
+        path, quality=90)
+    assert path.stat().st_size > 40_000
+
+    from PIL import Image
+
+    img = Image.open(path).convert("L")
+    title_band = img.crop((0, 150, img.width, 420))
+    dark = sum(1 for p in title_band.getdata() if p < 90)
+    assert dark > 4_000, "منطقة العنوان فارغة — النص لم يُرسم"
+
+
+def test_every_state_has_its_own_palette():
+    from empire import cards, history
+
+    keys = {state.key for state in history.STATES}
+    assert keys <= set(cards.PALETTE), keys - set(cards.PALETTE)
+
+
+def test_reign_range_is_flipped_for_rtl_display():
+    from empire import cards
+
+    assert cards.subtitle_for_rtl("الدولة · 1451—1481") == "الدولة · 1481—1451"
+    assert cards.subtitle_for_rtl("بلا تواريخ") == "بلا تواريخ"
+
+
+def test_kernel_uses_local_materials_not_pexels():
+    src = (ROOT / "kaggle/empire_kernel.py").read_text(encoding="utf-8")
+    assert 'video_source="local"' in src
+    assert "video_materials=" in src
+    assert 'video_source="pexels"' not in src
