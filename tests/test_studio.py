@@ -752,3 +752,23 @@ def test_restore_refuses_to_touch_dirty_index():
     assert "def restore(*, unsafe: bool = False)" in src
     assert "diff\", \"--cached\"" in src or "--cached" in src
     assert callable(pull.restore)
+
+
+def test_weights_go_where_comfyui_reads_them():
+    """الأوزان نُزّلت في ComfyUI/diffusion_models فكانت قائمة الخادم فارغة."""
+    src = Path("kaggle/studio_kernel.py").read_text(encoding="utf-8")
+    for rel in ('"models/diffusion_models/', '"models/text_encoders/', '"models/vae/'):
+        assert rel in src, rel
+    assert "COMFY / rel" in src
+    assert "legacy_weights_removed" in src, "المسار الخطأ يُنظّف"
+
+
+def test_empty_model_list_is_reported_as_a_problem():
+    """«not in []» كانت تُقرأ كقيمة خاطئة، والمشكلة أن الخادم لا يرى ملفاً."""
+    from studio.bus import comfy
+    info = {"UNETLoader": {"input": {"required": {
+        "unet_name": [[]], "weight_dtype": [["default"]]}}}}
+    graph = {"1": {"class_type": "UNETLoader",
+                   "inputs": {"unet_name": "x.safetensors", "weight_dtype": "default"}}}
+    problems = comfy.validate(graph, info)
+    assert problems and "فارغة" in problems[0]

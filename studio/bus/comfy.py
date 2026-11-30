@@ -229,7 +229,12 @@ def validate(graph: dict, info: dict | None = None) -> list[str]:
                 problems.append(f"{node_id} ({cls}): المُدخل «{name}» غير معروف للعقدة")
                 continue
             choices = declared[0] if isinstance(declared, list) and declared else None
-            if isinstance(choices, list) and choices and isinstance(choices[0], str):
+            if isinstance(choices, list) and not choices and isinstance(value, str):
+                # قائمة فارغة = الخادم لا يرى أي ملف: أوزان في المجلد الخطأ
+                problems.append(
+                    f"{node_id} ({cls}): قائمة «{name}» فارغة على الخادم — "
+                    f"لا ملفات في مجلد النماذج (ضعها في ComfyUI/models/...)")
+            elif isinstance(choices, list) and choices and isinstance(choices[0], str):
                 if isinstance(value, str) and value not in choices:
                     hint = ", ".join(choices[:6])
                     problems.append(
