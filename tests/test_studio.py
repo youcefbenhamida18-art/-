@@ -446,7 +446,7 @@ def test_kernel_traces_every_step():
 def test_kernel_failure_pulls_logs_and_trace():
     src = Path("studio/cloud.py").read_text(encoding="utf-8")
     assert "def kernel_logs" in src and "def trace" in src
-    assert 'file_pattern="*.log"' in src
+    assert "kernels_output" in src
 
 
 def test_kernel_file_compiles():
@@ -621,3 +621,18 @@ def test_wait_returns_on_first_error_state():
     body = src[src.index("def wait("):src.index("def fetch(")]
     assert 'in ("complete", "error", "cancelled")' in body
     assert "⛔" in body, "التوقف يجب أن يُعلن لا أن يمرّ صامتاً"
+
+
+def test_kernel_logs_does_not_pass_glob_as_regex():
+    """Kaggle يرفض «*.log»: Invalid regex pattern — كان يُخفي السجلات كلها."""
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert 'file_pattern="*.log"' not in src
+
+
+def test_clear_stale_handles_every_active_kernel():
+    """جلسة T4 واحدة لكل مستخدم: نواة يدوية في المتصفح تُجمّد طابورنا."""
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert "def active_kernels" in src
+    assert "kernels_list(mine=True" in src
+    body = src[src.index("def clear_stale"):src.index("def wait(")]
+    assert "kernels_cancel" in body
