@@ -51,22 +51,20 @@ def kernel_meta(username: str, slug: str) -> dict:
 
 
 def push(slug: str | None = None) -> dict:
-    """يدفع النواة مع سكربتاتنا والمستودع الكامل."""
-    from studio import cloud  # noqa: PLC0415
+    """يدفع النواة مع سكربتاتنا ويشغّلها على T4."""
+    from empire import kaggle_cloud  # noqa: PLC0415
 
-    slug = slug or SLUG
-    username = cloud.creds_info()["username"]
-    if not username:
-        raise RuntimeError("KAGGLE_USERNAME غير مضبوط")
+    slug = kaggle_cloud.slugify(slug or SLUG)
     work = ROOT / "kaggle" / "_push"
     work.mkdir(parents=True, exist_ok=True)
     (work / "empire_kernel.py").write_text(KERNEL.read_text(encoding="utf-8"),
                                            encoding="utf-8")
+    meta = kernel_meta(kaggle_cloud.username(), slug)
     (work / "kernel-metadata.json").write_text(
-        json.dumps(kernel_meta(username, slug), indent=2), encoding="utf-8")
-    cloud.api().kernels_push(str(work))
-    print(f"  ↑ Kaggle: {username}/{cloud.sql_slug(slug)} (T4 + إنترنت)", flush=True)
-    return {"pushed": f"{username}/{cloud.sql_slug(slug)}"}
+        json.dumps(meta, indent=2), encoding="utf-8")
+    state = kaggle_cloud.push(work)
+    print(f"  ↑ Kaggle: {meta['id']} — {state}", flush=True)
+    return {"pushed": meta["id"], "state": state}
 
 
 def plan(day: str | None = None, index: int | None = None) -> dict:
@@ -122,18 +120,25 @@ def write_scripts(day: str | None = None, index: int | None = None) -> Path:
 
 
 def wait(slug: str | None = None, *, minutes: int = 300) -> dict:
-    from studio import cloud  # noqa: PLC0415
+    from empire import kaggle_cloud  # noqa: PLC0415
 
-    return cloud.wait(cloud.sql_slug(slug or SLUG), queue_timeout=40 * 60,
-                      timeout=minutes * 60)
+    return kaggle_cloud.wait(f"{kaggle_cloud.username()}/"
+                             f"{kaggle_cloud.slugify(slug or SLUG)}",
+                             timeout=minutes * 60)
 
 
 def fetch(slug: str | None = None) -> list[str]:
-    """يسحب الفيديوهين من ناتج النواة."""
-    from studio import cloud  # noqa: PLC0415
+    """يسحب الفيديوهين من ناتج النواة — يمسح القديم أولاً حتى لا ننشر ملفاً بائتاً."""
+    from empire import kaggle_cloud  # noqa: PLC0415
 
-    out = cloud.fetch(cloud.sql_slug(slug or SLUG), dest=ROOT / "data" / "empire_out")
-    found = sorted(p for p in out.rglob("*.mp4"))
+    dest = ROOT / "data" / "empire_out"
+    kaggle_cloud.clear(dest)
+    kernel = f"{kaggle_cloud.username()}/{kaggle_cloud.slugify(slug or SLUG)}"
+    kaggle_cloud.fetch(kernel, dest, pattern=r".*\.mp4$")
+    found = sorted(p for p in dest.rglob("*.mp4") if p.stat().st_size > 0)
+    if not found:
+        raise kaggle_cloud.KaggleError(
+            f"النواة {kernel} انتهت بلا mp4 — راجع kernel_trace.json في المخرجات")
     return [str(p) for p in found]
 
 

@@ -21,6 +21,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -104,7 +105,16 @@ def preflight() -> dict:
         net = True
     except Exception as exc:  # noqa: BLE001
         problems.append(f"لا إنترنت (github.com): {type(exc).__name__}")
-    info = {"gpu": gpu, "internet": net, "python": sys.version.split()[0],
+    # الإنترنت قد يكون مفتوحاً وTTS محجوباً — فحص حقيقي قبل الإنتاج
+    tts = False
+    try:
+        urllib.request.urlopen("https://speech.platform.bing.com", timeout=20).read(1)
+        tts = True
+    except urllib.error.HTTPError:
+        tts = True          # أي ردّ HTTP يعني الوصول متاح
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"TTS غير متاح (speech.platform.bing.com): {type(exc).__name__}")
+    info = {"gpu": gpu, "internet": net, "tts": tts, "python": sys.version.split()[0],
             "disk_free_gb": round(shutil.disk_usage("/").free / 1e9, 1)}
     log("preflight", **info, problems=problems)
     if problems:
@@ -174,18 +184,38 @@ def build_scripts(repo: Path) -> dict:
 
 
 # ── 3. الإنتاج: task.start من MoneyPrinterTurbo ─────────────────────────
+def stage_cards(sc, count: int = 10) -> list:
+    """بطاقات العنوان/الخلفية داخل مجلد المواد الذي يقبله MoneyPrinterTurbo.
+
+    لا مفتاح Pexels لدينا، وبحث المواد يحتاجه. البديل الرسمي:
+    video_source="local" + video_materials، والصور تُحرَّك بـimage_motion.
+    """
+    from app.utils import utils  # noqa: PLC0415
+    from empire import cards  # noqa: PLC0415
+
+    local_dir = utils.storage_dir("local_videos", create=True)
+    names = cards.stage(Path(local_dir), sc.state_key, sc.ruler,
+                        f"{sc.state} · {sc.reign}", count=count)
+    log("cards_ready", count=len(names), dir=str(local_dir))
+    return names
+
+
 def produce(repo: Path, key: str, item: dict) -> Path | None:
-    from app.models.schema import VideoParams  # noqa: PLC0415
+    from app.models.schema import MaterialInfo, VideoParams  # noqa: PLC0415
     from app.services import task as tm  # noqa: PLC0415
 
     sc = item["script"]
-    title = ("AniForge" if False else "") + sc.title
+    title = sc.title
+    names = stage_cards(sc, count=6 if key == "long" else 4)
+    materials = [MaterialInfo(provider="local", url=n, duration=0) for n in names]
     params = VideoParams(
         video_subject=title,
         video_script=sc.plain(),
         video_terms=None,
         video_aspect=ASPECT,
-        video_source="pexels",
+        video_source="local",
+        video_materials=materials,
+        image_motion="zoom",
         video_language="ar",
         voice_name=VOICE,
         voice_rate=1.08,                      # إيقاع حماسي أعلى قليلاً
@@ -205,14 +235,22 @@ def produce(repo: Path, key: str, item: dict) -> Path | None:
     tm.start(task_id, params, stop_at="video", allow_server_file_input=True)
     elapsed = round(time.time() - t0, 1)
 
-    found = sorted((Path.home() / ".moneyprinterturbo" / task_id).rglob("*.mp4")) \
-        if (Path.home() / ".moneyprinterturbo" / task_id).exists() else []
+    from app.utils import utils as mpt_utils  # noqa: PLC0415
+    tdir = Path(mpt_utils.task_dir(task_id))
+    found = sorted(tdir.glob("final-*.mp4")) or sorted(tdir.glob("*.mp4"))
+
+    # الترجمة العربية هي أهم طبقة في فيديو عربي — نتحقق من وجودها فعلاً
+    srt = tdir / "subtitle.srt"
+    if srt.exists() and srt.stat().st_size > 20:
+        note(f"subtitle:{key}", used=True, detail=f"{srt.stat().st_size} bytes")
+    else:
+        note(f"subtitle:{key}", used=False,
+             detail="لا ملف ترجمة في مخرجات المهمة",
+             reason="provider=edge يحتاج توقيتات من TTS؛ إن ظهر هذا مع TTS يعمل فالخطأ في voice")
     if not found:
-        # المسار يختلف بين الإصدارات — نبحث في مجلد المهام المعتاد
-        for base in (repo / "storage", repo / "output", WORK / "storage",
-                     Path.home() / ".moneyprinterturbo"):
+        for base in (repo / "storage", WORK / "storage", Path.home() / ".moneyprinterturbo"):
             if base.exists():
-                found += sorted(base.rglob(f"*{task_id}*/**/*.mp4"))
+                found += sorted(base.rglob("*.mp4"))
     if not found:
         log("produce_no_output", form=key, seconds=elapsed)
         note(f"video:{key}", used=False, detail="لم يُنتج ملف mp4",
