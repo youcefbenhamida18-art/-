@@ -466,13 +466,35 @@ def trace(slug: str = SLUG) -> dict:
         return {"found": False, "hint": f"ملف تتبع تالف: {exc}"}
 
 
+def list_kernels(limit: int = 25) -> list[dict]:
+    """كل نواك: المعرّف والحالة — القائمة التي تُظهر النواة العالقة بالاسم."""
+    rows: list[dict] = []
+    try:
+        listing = api().kernels_list(mine=True, page=1, page_size=50) or []
+    except BaseException as exc:  # noqa: BLE001
+        return [{"error": f"{type(exc).__name__}: {exc}"[:160]}]
+    for item in list(listing)[:limit]:
+        ref = getattr(item, "ref", "") or ""
+        row = {"ref": ref, "title": getattr(item, "title", "")}
+        try:
+            row["state"] = norm_state(api().kernels_status(ref))
+        except BaseException:  # noqa: BLE001
+            row["state"] = "unknown"
+        rows.append(row)
+    return rows
+
+
 def raw_status(slug: str = SLUG) -> dict:
     """كل حقول الحالة كما يعيدها Kaggle — لا نُخمّن لماذا الطابور."""
     ref = f"{creds_info()['username']}/{slug}"
     try:
         status = api().kernels_status(ref)
     except BaseException as exc:  # noqa: BLE001
-        return {"error": f"{type(exc).__name__}: {exc}"[:200]}
+        message = f"{type(exc).__name__}: {exc}"[:200]
+        if "Permission" in message or "denied" in message:
+            return {"status": "not_created",
+                    "detail": "النواة غير موجودة بعد (لم تُدفع بهذا الاسم) — " + message}
+        return {"error": message}
     fields = {}
     for attr in dir(status):
         if attr.startswith("_") or attr in ("to_dict", "from_dict"):
