@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from studio import quality, tools
+from studio import cloud, quality, tools
 from studio.bus import comfy, media
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -46,6 +46,8 @@ def _kaggle_ready() -> list[str]:
 
 
 REQUIRES = {
+    "status": ([], "حالة نواة Kaggle فقط — لا تدفع شيئاً"),
+    "fetch": (["kaggle"], "سحب ناتج نواة انتهت"),
     "story": (["crewai"], "وكلاء يكتبون السيناريو (يعملون بلا GPU مع نموذج سحابي)"),
     # الرندر يقبل أحد مسارين: ComfyUI محلياً، أو نواة Kaggle T4 بنفس الكود
     "render": (["comfyui|kaggle"], "ComfyUI على GPU — محلياً أو على T4 في Kaggle"),
@@ -77,6 +79,38 @@ def plan() -> list[dict]:
         rows.append({"stage": stage, "needs": keys, "why": why,
                      "ready": not blocked, "blocked_by": blocked})
     return rows
+
+
+def _kernel_status(ctx: dict) -> StageResult:
+    """حالة نواة Kaggle كما هي — بلا دفع ولا انتظار. دقيقة واحدة."""
+    info = cloud.raw_status()
+    info["active"] = cloud.active_kernels()
+    state = cloud.norm_state(info.get("status", "unknown"))
+    DATA.mkdir(exist_ok=True)
+    (DATA / "kaggle_status.json").write_text(
+        json.dumps(info, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    busy = [a for a in info["active"] if not a.get("error")]
+    detail = f"Kaggle: {state} · نوى نشِطة: {len(busy)}"
+    for item in busy:
+        detail += f"\n  · {item['ref']} = {item['state']}"
+    if state in ("queued", "running"):
+        detail += "\n→ النواة تعمل فعلاً: انتظر انتهاءها في Kaggle ثم شغّل stage=fetch."
+    return StageResult("status", True, detail)
+
+
+def _kernel_fetch(ctx: dict) -> StageResult:
+    """يسحب ناتج نواة انتهت بالفعل على Kaggle — بلا دفع جديد."""
+    out = cloud.fetch()
+    files = [p for p in out.rglob("*")
+             if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
+    if not files:
+        return StageResult("fetch", False,
+                           f"لا ملفات وسائط في {out} — النواة ربما لم تنتهِ أو فشلت")
+    biggest = max(files, key=lambda p: p.stat().st_size)
+    return StageResult("fetch", True,
+                       f"{len(files)} ملفاً · الأكبر {biggest.name} "
+                       f"({biggest.stat().st_size / 1e6:.1f}MB)",
+                       [str(biggest)])
 
 
 def _story(ctx: dict) -> StageResult:
@@ -204,7 +238,7 @@ def _publish(ctx: dict) -> StageResult:
     return StageResult("publish", True, f"{res['url']} (جودة: {verdict})", [res["url"]])
 
 
-RUNNERS = {"story": _story, "render": _render, "audio": _audio,
+RUNNERS = {"status": _kernel_status, "fetch": _kernel_fetch, "story": _story, "render": _render, "audio": _audio,
            "lipsync": _lipsync, "edit": _edit, "publish": _publish}
 
 
