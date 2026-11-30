@@ -10,7 +10,9 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+import tempfile
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,22 +122,70 @@ def grade(metrics: dict, target: Target = TARGET) -> dict:
             "score": round(passed / len(checks), 3)}
 
 
+def find_ffmpeg() -> str | None:
+    """ffmpeg من PATH، أو مسار معروف، أو imageio-ffmpeg.
+
+    الفشل هنا كان صامتاً: بوابة الجودة تسقط وحدها فيبقى المشهد بلا قياس.
+    """
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    for candidate in ("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/conda/bin/ffmpeg"):
+        if Path(candidate).exists():
+            return candidate
+    try:
+        import imageio_ffmpeg  # type: ignore  # noqa: PLC0415
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _step(path: Path, frames: int) -> int:
+    """كم إطاراً نقفز بين لقطات العيّنة — نوزّعها على طول الفيديو."""
+    try:
+        import json as _json  # noqa: PLC0415
+
+        ffprobe = find_ffmpeg().replace("ffmpeg", "ffprobe") if find_ffmpeg() else None
+        if ffprobe and Path(ffprobe).exists():
+            out = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0",
+                                  "-count_packets", "-show_entries",
+                                  "stream=nb_read_packets", "-of", "json", str(path)],
+                                 capture_output=True, text=True, timeout=60).stdout
+            total = int(_json.loads(out)["streams"][0]["nb_read_packets"])
+            return max(1, total // max(1, frames))
+    except Exception:  # noqa: BLE001
+        pass
+    return 1
+
+
 def sample_video(path: Path, frames: int = 6) -> list:
     """يستخرج إطارات متساوية التباعد بـffmpeg — الأداة نفسها التي ستعالج الفيديو."""
-    ffmpeg = subprocess.run(["which", "ffmpeg"], capture_output=True, text=True).stdout.strip()
+    ffmpeg = find_ffmpeg()
     if not ffmpeg:
-        raise RuntimeError("ffmpeg غير مثبّت — بوابة الجودة تحتاجه لاستخراج الإطارات")
+        raise RuntimeError(
+            "ffmpeg غير مثبّت — بوابة الجودة تحتاجه لاستخراج الإطارات. "
+            "ثبّته: apt-get install ffmpeg أو pip install imageio-ffmpeg")
     from PIL import Image
 
-    tmp = Path("/tmp/studio_qa")
-    tmp.mkdir(exist_ok=True)
-    for old in tmp.glob("*.png"):
-        old.unlink()
-    subprocess.run([ffmpeg, "-y", "-v", "error", "-i", str(path),
-                    "-vf", f"select='not(mod(n,60))',scale=640:-1",
-                    "-vsync", "vfr", "-frames:v", str(frames),
-                    str(tmp / "q_%02d.png")], check=True)
-    return [Image.open(p) for p in sorted(tmp.glob("q_*.png"))]
+    tmp = Path(tempfile.mkdtemp(prefix="studio_qa_"))
+    base = [ffmpeg, "-y", "-v", "error", "-i", str(path), "-frames:v", str(frames),
+            str(tmp / "q_%02d.png")]
+    # select+scale مع fps يحفظ إطاراً واحداً لكل n؛ -vsync أُزيل من ffmpeg 7+
+    attempts = [
+        [ffmpeg, "-y", "-v", "error", "-i", str(path), "-vf",
+         f"select='not(mod(n\,{max(1, _step(path, frames))}))',scale=640:-1",
+         "-fps_mode", "vfr", "-frames:v", str(frames), str(tmp / "q_%02d.png")],
+        base,
+    ]
+    for cmd in attempts:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        images = [Image.open(p) for p in sorted(tmp.glob("q_*.png"))]
+        if proc.returncode == 0 and images:
+            return images
+    raise RuntimeError(
+        "تعذّر استخراج إطارات من " + str(path) +
+        f" — ffmpeg: {(proc.stderr or '')[-300:]}")
 
 
 def audit_video(path: Path, frames: int = 6) -> dict:

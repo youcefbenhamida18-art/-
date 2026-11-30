@@ -253,12 +253,21 @@ def bark_sfx(prompt: str, out: Path, *, voice="v2/ar_speaker_0") -> Path:
     return out
 
 
-def stable_audio(prompt: str, out: Path, *, seconds=15.0, model="stabilityai/stable-audio-open-1.0"):
+def stable_audio(prompt: str, out: Path, *, seconds=15.0,
+                 model="stabilityai/stable-audio-open-1.0"):
+    """موسيقى خلفية — يحتاج أوزاناً ~5GB وGPU.
+
+    لا يُلفّق صوت بديل: إن لم تكن الحزمة موجودة نرفع ToolMissing صريحاً،
+    وإن وُجدت نرفع NotImplementedError لأن التحميل الكامل لم يُبنَ بعد.
+    """
     try:
-        import torch  # type: ignore
-        from stable_audio_tools import get_pipeline_from_audio_stream  # type: ignore  # noqa: F401
-        from stable_audio_tools.inference.generation import generate_diffusion_cond  # type: ignore
+        import importlib.util  # noqa: PLC0415
+
+        if importlib.util.find_spec("stable_audio_tools") is None:
+            raise ImportError("stable_audio_tools غير موجود")
     except ImportError as exc:
         raise ToolMissing("stable_audio", "stable-audio-tools غير مثبّت",
                           "pip install stable-audio-tools (يحتاج GPU)") from exc
-    raise NotImplementedError("stable_audio: التحميل الكامل يحتاج أوزاناً — انظر kaggle/studio_kernel.py")
+    raise NotImplementedError(
+        "stable_audio: الحزمة موجودة لكن خط الأنابيب الكامل يحتاج أوزاناً — "
+        "غير مستخدَم في هذا التشغيل")

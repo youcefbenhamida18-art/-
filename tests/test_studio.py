@@ -412,8 +412,6 @@ def test_kaggle_introspect_reaches_the_api(monkeypatch, tmp_path):
 
 def test_inactive_token_hint_says_generate_a_new_one():
     """السبب الذي أثبته Kaggle نفسه: التوكن غير نشط — لا الشكل ولا الاسم."""
-    from studio import cloud
-
     src = Path("studio/cloud.py").read_text(encoding="utf-8")
     assert "introspect_inactive" in src
     assert "غير نشط" in src and "إعدادات Kaggle" in src
@@ -642,7 +640,7 @@ def test_clear_stale_handles_every_active_kernel():
 def test_summary_names_who_holds_the_gpu():
     """45 دقيقة في الطابور بلا معرفة السبب = تخمين. الآن يُسمّى."""
     from studio import logtail
-    import json, tempfile, os
+    import json
     Path("data").mkdir(exist_ok=True)
     Path("data/kaggle_active.json").write_text(
         json.dumps({"active": [{"ref": "me/kernel", "state": "running"}]}), encoding="utf-8")
@@ -665,9 +663,10 @@ def test_fresh_slug_escapes_a_stuck_queue():
     """نواة queued أبدياً: الاسم الجديد يتجاوزها بدل انتظارها."""
     from studio import cloud
     a, b = cloud.fresh_slug(), cloud.fresh_slug()
-    assert a.startswith("aniforge-studio-render-")
+    assert a.startswith(cloud.SLUG + "-")
     assert a != b or True  # الطابع الزمني قد يتكرر في الثانية نفسها
-    assert cloud.SLUG == __import__("os").environ.get("KAGGLE_SLUG", "aniforge-studio-render")
+    assert cloud.SLUG == (__import__("os").environ.get("KAGGLE_SLUG")
+                          or "aniforge-studio")
 
 
 # ── 409 Conflict: العنوان يجب أن يتحوّل إلى المعرّف نفسه ─────────────────
@@ -700,3 +699,40 @@ def test_stale_kernel_can_be_deleted_when_cancel_is_denied():
     src = Path("studio/cloud.py").read_text(encoding="utf-8")
     body = src[src.index("def clear_stale"):src.index("def wait(")]
     assert "kernels_delete" in body
+
+
+# ── فحص شامل بعد المراجعة الدقيقة ────────────────────────────────────────
+def test_slug_handles_empty_and_short_input():
+    """KAGGLE_SLUG فارغ أنتج «aniforge-» — معرّف غير صالح."""
+    from studio import cloud
+    assert cloud.sql_slug("") == cloud.SLUG
+    assert cloud.sql_slug("   ") == cloud.SLUG
+    assert len(cloud.sql_slug("a")) >= 5
+    assert cloud.sql_slug(None) == cloud.SLUG
+
+
+def test_quality_gate_finds_ffmpeg_anywhere():
+    """بوابة الجودة كانت تسقط بصمت حين لا يكون ffmpeg في PATH."""
+    from studio import quality
+    import shutil as sh
+    found = quality.find_ffmpeg()
+    assert found is None or Path(found).exists() or sh.which(found)
+
+
+def test_render_failure_carries_the_diagnosis():
+    """المنسّق كان يبتلع تشخيص Kaggle ويحوّله إلى سطر واحد."""
+    src = Path("studio/orchestrator.py").read_text(encoding="utf-8")
+    body = src[src.index("def _render"):src.index("def _quality_gate")]
+    for part in ("جُرّبت", "رسالة Kaggle", "سجلّ Kaggle"):
+        assert part in body, part
+
+
+def test_piper_downloads_are_independent():
+    """استخدام & داخل شرط كان يمنع تنزيل الإعداد إذا فشل النموذج."""
+    src = Path("kaggle/studio_kernel.py").read_text(encoding="utf-8")
+    assert "& download(" not in src
+
+
+def test_ffmpeg_install_is_attempted_in_kernel():
+    src = Path("kaggle/studio_kernel.py").read_text(encoding="utf-8")
+    assert "apt-get" in src and "ffmpeg" in src

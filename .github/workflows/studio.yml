@@ -160,7 +160,7 @@ jobs:
           STUDIO_NARRATION: ${{ inputs.narration }}
           UPSCALE: ${{ inputs.upscale }}
           KAGGLE_QUEUE_MINUTES: ${{ inputs.queue_minutes }}
-          KAGGLE_SLUG: ${{ inputs.slug != '' && inputs.slug || format('aniforge-{0}', github.run_id) }}
+          KAGGLE_SLUG: ${{ inputs.slug != '' && inputs.slug || 'aniforge-studio' }}
         run: |
           # tee يُظهر السجل لحظياً ويحفظه للأرتيفاكت — لا انتظار أعمى
           if [ "${{ inputs.stage }}" = "all" ]; then

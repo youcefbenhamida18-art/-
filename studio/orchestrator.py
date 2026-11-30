@@ -142,8 +142,29 @@ def _render(ctx: dict) -> StageResult:
                 f"ComfyUI غير مشغّل على {comfy.base_url()}، ولا KAGGLE_USERNAME للنواة السحابية")
         res = cloud.render(shots)
         if not res["ok"]:
-            return StageResult("render", False, f"Kaggle: {res.get('status')} "
-                                                f"{res.get('failure') or ''}".strip())
+            parts = [f"Kaggle: {res.get('status')}",
+                     f"النواة: {res.get('slug')}",
+                     f"جُرّبت: {res.get('tried')}"]
+            if res.get("failure"):
+                parts.append(f"رسالة Kaggle: {str(res['failure'])[:400]}")
+            if res.get("hint"):
+                parts.append(str(res["hint"])[:600])
+            bare = [a for a in (res.get("active") or []) if isinstance(a, dict)
+                    and a.get("state")]
+            if bare:
+                parts.append("نوى نشِطة: " + ", ".join(
+                    f"{a['ref']}={a['state']}" for a in bare)[:400])
+            logs = (res.get("logs") or "").strip()
+            if logs:
+                parts.append("سجلّ Kaggle: " + logs[-700:])
+            tr = res.get("trace") or {}
+            if tr.get("found") and tr.get("steps"):
+                bad = [x for x in tr["steps"]
+                       if "fail" in str(x.get("step")) or x.get("step") in
+                       ("comfy_died", "command_failed")]
+                parts.append("آخر خطوة: " + json.dumps(
+                    (bad[-1] if bad else tr["steps"][-1]), ensure_ascii=False)[:700])
+            return StageResult("render", False, "\n  ".join(parts))
         return StageResult("render", True, f"Kaggle T4: {len(res['files'])} ملف", res["files"])
 
     out_dir = DATA / "renders"

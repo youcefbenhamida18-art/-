@@ -14,13 +14,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KERNEL = ROOT / "kaggle" / "studio_kernel.py"
-SLUG = os.environ.get("KAGGLE_SLUG", "aniforge-studio-render")
+SLUG = (os.environ.get("KAGGLE_SLUG") or "aniforge-studio").strip() or "aniforge-studio"
 
 
 def fresh_slug(base: str | None = None) -> str:
-    """اسم نواة جديد تماماً.
+    """اسم نواة جديد تماماً — بديل عن نواة معلّقة في الطابور.
 
-    نواة عالقة في الطابور تبقى معلّقة أبداً؛ الاسم الجديد يتجاوزها بلا انتظار.
+    تحذير: نواة جديدة لا تتجاوز المعلّقة، بل تقف خلفها في الطابور نفسه.
+    المخرج الحقيقي هو حذف المعلّقة (clear_stale)، والاسم الجديد مجرد محاولة
+    ثانية بعد الحذف. لذلك لا نُنشئ نواة جديدة إلا بعد التأكد من الحذف.
     """
     base = base or SLUG
     return f"{base}-{int(time.time()) % 100000}"
@@ -107,7 +109,6 @@ def introspect() -> dict:
         return {"ok": False, "step": "no_token", "detail": "KAGGLE_API_TOKEN غير مرئي"}
     write_credentials()
     try:
-        from kagglesdk import KaggleClient  # type: ignore
         from kaggle.api.kaggle_api_extended import KaggleApi  # type: ignore
 
         # المسار يختلف بين إصدارات kagglesdk — نبحث عنه بدل افتراضه
@@ -193,10 +194,12 @@ def sql_slug(raw: str) -> str:
     فيرفض الخادم. النتيجة: معرّف من أحرف صغيرة وأرقام وشرطات فقط، والعنوان
     مشتقّ منه حرفياً — فيتطابقان دائماً.
     """
-    cleaned = re.sub(r"[^a-z0-9]+", "-", raw.lower()).strip("-")
-    cleaned = re.sub(r"-{2,}", "-", cleaned)[:50].strip("-")
-    if not SQL_SLUG.match(cleaned):
-        cleaned = (cleaned + "-render")[:50].strip("-")
+    cleaned = re.sub(r"[^a-z0-9]+", "-", str(raw or "").lower()).strip("-")
+    cleaned = re.sub(r"-{2,}", "-", cleaned)[:44].strip("-")
+    if not cleaned:
+        cleaned = SLUG
+    if len(cleaned) < 5:
+        cleaned = f"{cleaned}-studio".strip("-")
     return cleaned
 
 
@@ -326,33 +329,43 @@ def active_kernels() -> list[dict]:
     return found
 
 
-def clear_stale(slug: str = SLUG) -> dict:
-    """يلغي نواة قديمة عالقة قبل الدفع.
+def clear_stale(slug: str = SLUG, *, delete_foreign: bool = False) -> dict:
+    """يوقف النوى التي تحجز جلسة الـGPU قبل الدفع.
 
-    بدونها: 5 ساعات انتظار في الطابور ثم فشل، وقد فعلاً حدث.
+    Kaggle يمنح جلسة T4 واحدة لكل مستخدم. نواة معلّقة (queued/running) تمنع
+    كل ما بعدها إلى الأبد — وقد حدث فعلاً: نواة بقيت queued عبر ست عمليات دفع.
+
+    نواتنا تُلغى، وإن رُفض الإلغاء تُحذف. نوى أخرى تُلغى فقط ولا تُحذف
+    (لا نمحو عمل صاحبه)، إلا إن طُلب ذلك صراحة.
     """
+    ours = sql_slug(slug)
     busy = active_kernels()
     errors = [b["error"] for b in busy if b.get("error")]
     busy = [b for b in busy if not b.get("error")]
-    cancelled = []
+    handled: list[dict] = []
     for entry in busy:
-        done = False
-        for action in ("kernels_cancel", "kernels_delete"):
+        is_ours = entry["ref"].rsplit("/", 1)[-1] == ours
+        actions = ("kernels_cancel", "kernels_delete") if (is_ours or delete_foreign) \
+            else ("kernels_cancel",)
+        ok = False
+        for action in actions:
             try:
                 getattr(api(), action)(entry["ref"])
-                cancelled.append({**entry, "by": action})
+                handled.append({**entry, "by": action})
                 print(f"  ⌫ {action} على {entry['ref']} — كان «{entry['state']}» "
                       f"ويحجز جلسة الـGPU", flush=True)
-                done = True
+                ok = True
                 break
             except BaseException as exc:  # noqa: BLE001
                 errors.append(f"{action} {entry['ref']}: {type(exc).__name__}: "
-                              f"{exc}"[:120])
-        if not done:
-            pass
+                              f"{exc}"[:160])
+        if not ok:
+            print(f"  ⚠ تعذّر إيقاف {entry['ref']} ({entry['state']}) — أوقفه من "
+                  f"Kaggle → Your Work → ⋯ → Stop", flush=True)
     if not busy:
         print("  ✓ لا نواة نشِطة تحجز الجلسة", flush=True)
-    return {"busy": busy, "cancelled": bool(cancelled), "errors": errors}
+    return {"busy": busy, "handled": handled, "cancelled": bool(handled),
+            "errors": errors}
 
 
 def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45,
@@ -475,75 +488,116 @@ def raw_status(slug: str = SLUG) -> dict:
 
 def run_on(alt: str, shots: list[dict] | None = None) -> dict:
     """دفع + انتظار على نواة باسم آخر — مخرج من طابور عالق."""
+    alt = sql_slug(alt)
     try:
         push(alt)
     except BaseException as exc:  # noqa: BLE001
         return {"ok": False, "status": "push_failed", "hint": f"{type(exc).__name__}: {exc}"}
     state = wait(alt, queue_timeout=float(os.environ.get("KAGGLE_QUEUE_MINUTES", "45")) * 60)
     if not state.get("ok"):
-        return state
+        return {**state, "slug": alt}
     out = fetch(alt)
     files = [p for p in out.rglob("*") if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
     manifest = out / "render_manifest.json"
-    return {"ok": bool(files), "files": [str(f) for f in files],
-            "manifest": str(manifest) if manifest.exists() else None, **state}
+    if not files:
+        return {**state, "ok": False, "status": "complete_no_media", "slug": alt}
+    return {"ok": True, "files": [str(f) for f in files],
+            "manifest": str(manifest) if manifest.exists() else None, **state, "slug": alt}
+
+
+def diagnose_failure(slug: str, state: dict) -> dict:
+    """سبب الفشل كاملاً — يُحفظ في ملف وعلى الشاشة في مكان واحد."""
+    active = active_kernels()
+    file_report = {"ours": state.get("status"), "slug": slug, "active": active,
+                   "raw": raw_status(slug), "hint": state.get("hint"),
+                   "failure": state.get("failure")}
+    try:
+        (ROOT / "data" / "kaggle_active.json").write_text(
+            json.dumps(file_report, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8")
+    except OSError:
+        pass
+    print("\n=== حالة Kaggle الخام ===", flush=True)
+    print(json.dumps(file_report["raw"], ensure_ascii=False, indent=2, default=str)[:1500],
+          flush=True)
+    if active:
+        print("=== نوى نشِطة على حسابك الآن ===", flush=True)
+        for item in active:
+            print(f"  · {item}", flush=True)
+    logs = kernel_logs(slug)
+    if logs and not logs.startswith("(تعذّر"):
+        print("\n=== سجلّات نواة Kaggle (آخر سطور) ===", flush=True)
+        print(logs[-3000:], flush=True)
+    tr = trace(slug)
+    if tr.get("found"):
+        bad = [x for x in tr["steps"] if x["step"] in
+               ("kernel_failed", "command_failed", "weight_download_failed",
+                "comfy_died", "comfy_timeout")]
+        print("\n=== آخر خطوة في التتبع ===", flush=True)
+        print(json.dumps(bad[-2:] or tr["steps"][-3:], ensure_ascii=False,
+                         indent=2)[:3000], flush=True)
+    return {**file_report, "logs": logs[-4000:], "trace": tr}
 
 
 def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
-    """دفع → انتظار → سحب. تُستدعى من مرحلة render في المنسّق."""
+    """دفع ← انتظار ← سحب. مخرج واحد لكل نهاية: نجاح، أو سبب مكتوب.
+
+    كان فيه مسار فشل لا يُشخّص (النواة البديلة) — الآن كلاهما يمرّ بـ
+    diagnose_failure فيصل السبب دائماً.
+    """
+    slug = sql_slug(slug)
     cleared = clear_stale(slug)
     if cleared.get("cancelled"):
-        time.sleep(30)  # Kaggle يحتاج لحظة ليحرّر الجلسة
+        time.sleep(20)  # Kaggle يحتاج لحظة ليحرّر الجلسة
+
     pushed = push(slug)
     print(f"  ↑ {pushed['pushed']} (T4 مفعّل)", flush=True)
     state = wait(slug)
-    if state.get("status") == "queued_timeout" and os.environ.get("KAGGLE_ALT_SLUG", "1") == "1":
-        alt = fresh_slug(slug)
-        print(f"  ↻ الطابور لم يتحرك — أُلغي وأُعيد الدفع إلى نواة أخرى «{alt}»", flush=True)
+    tried = {slug: state.get("status")}
+
+    # طابور لم يتحرك: لا ندفع نواة ثانية (تتكاثر وتُبطئ الطابور).
+    # نحذف النواة المعلّقة أولاً — فإن نُفّذ الحذف فقط نجرّب اسماً جديداً.
+    if state.get("status") == "queued_timeout":
+        deleted = False
         try:
-            api().kernels_cancel(f"{creds_info()['username']}/{slug}")
-        except BaseException:  # noqa: BLE001
-            pass
-        time.sleep(20)
+            api().kernels_delete(f"{creds_info()['username']}/{sql_slug(slug)}")
+            deleted = True
+            print("  ⌫ حُذفت النواة المعلّقة", flush=True)
+        except BaseException as exc:  # noqa: BLE001
+            print(f"  · تعذّر حذف النواة المعلّقة ({type(exc).__name__}) — "
+                  f"أوقفها من Kaggle → Your Work → ⋯ → Stop", flush=True)
+        if not deleted:
+            state = {**state, "hint": (state.get("hint") or "") +
+                     "\nنواة معلّقة تمنع الطابور ولا يمكن حذفها عبر API — "
+                     "أوقفها من واجهة Kaggle."}
+    if state.get("status") == "queued_timeout" and os.environ.get("KAGGLE_ALT_SLUG", "0") == "1":
+        alt = sql_slug(fresh_slug(slug))
+        print(f"  ↻ محاولة أخيرة باسم نواة جديد «{alt}»", flush=True)
+        time.sleep(15)
         alt_state = run_on(alt, shots)
+        tried[alt] = alt_state.get("status")
         if alt_state.get("ok"):
-            return alt_state
-        print(f"  · النواة البديلة أيضاً: {alt_state.get('status')}", flush=True)
-    if state.get("hint"):
-        print(f"\n⚠ {state['hint']}", flush=True)
-    if not state["ok"]:
-        active = active_kernels()
-        try:
-            (ROOT / "data" / "kaggle_active.json").write_text(
-                json.dumps({"ours": state.get("status"), "active": active},
-                           ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-        except Exception:  # noqa: BLE001
-            pass
-        if active:
-            print("\n=== نوى نشِطة على حسابك الآن ===", flush=True)
-            for item in active:
-                print(f"  · {item}", flush=True)
-        print("\n=== حالة Kaggle الخام ===", flush=True)
-        print(json.dumps(raw_status(slug), ensure_ascii=False, indent=2, default=str)[:1500],
-              flush=True)
-        logs = kernel_logs(slug)
-        tr = trace(slug)
-        print("\n=== سجلّات نواة Kaggle (آخر سطور) ===", flush=True)
-        print(logs[-3000:], flush=True)
-        if tr.get("found"):
-            failed = [s for s in tr["steps"] if s["step"] in
-                      ("kernel_failed", "command_failed", "weight_download_failed",
-                       "comfy_died", "comfy_timeout")]
-            print("\n=== آخر خطوة في التتبع ===", flush=True)
-            print(json.dumps(failed[-2:] or tr["steps"][-3:], ensure_ascii=False, indent=2)[:3000],
-                  flush=True)
-        return {"ok": False, "logs": logs[-4000:], "trace": tr, "active": active,
-                **pushed, **state}
+            return {**alt_state, "tried": tried}
+        state = alt_state
+        slug = alt
+
+    if not state.get("ok"):
+        if state.get("hint"):
+            print(f"\n⚠ {state['hint']}", flush=True)
+        report = diagnose_failure(slug, state)
+        return {"ok": False, "tried": tried, **pushed, **state, **report}
+
     out = fetch(slug)
-    files = [p for p in out.rglob("*") if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
+    files = [p for p in out.rglob("*")
+             if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
     manifest = out / "render_manifest.json"
-    return {"ok": bool(files), "files": [str(f) for f in files],
-            "manifest": str(manifest) if manifest.exists() else None, **pushed, **state}
+    if not files:
+        print(f"  ⚠ النواة «complete» لكن لا وسائط في {out}", flush=True)
+        report = diagnose_failure(slug, {"status": "complete_no_media"})
+        return {"ok": False, "tried": tried, **pushed, **report}
+    return {"ok": True, "files": [str(f) for f in files],
+            "manifest": str(manifest) if manifest.exists() else None,
+            **pushed, **state, "tried": tried}
 
 
 def main(argv: list[str] | None = None) -> int:

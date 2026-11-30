@@ -75,7 +75,7 @@ def annotate(data: dict) -> None:
 def summary(data: dict) -> None:
     lines = ["## تشخيص ما قبل الرندر", ""]
     kag, yt = data["kaggle"], data["youtube"]
-    lines += [f"| الخدمة | الحالة |", "|---|---|",
+    lines += ["| الخدمة | الحالة |", "|---|---|",
               f"| Kaggle | {'✅ ' + str(kag.get('step')) if kag.get('ok') else '✖ ' + str(kag.get('step'))} |",
               f"| YouTube | {'✅ صالح' if yt.get('token') == 'ok' else '✖ ' + str(yt.get('step'))} |", ""]
     if kag.get("error"):
