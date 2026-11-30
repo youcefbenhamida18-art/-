@@ -219,3 +219,19 @@ def test_kaggle_missing_credentials_says_so(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
     info = cloud.write_credentials()
     assert info["written"] is None and "KAGGLE" in info["reason"]
+
+
+def test_publish_accepts_a_supplied_video_path(monkeypatch, tmp_path):
+    """النشر لا يجب أن يفرض data/episode.mp4 — قد يمرّر المالك فيديو جاهزاً."""
+    from studio import orchestrator
+
+    video = tmp_path / "mine.mp4"
+    video.write_bytes(b"\x00" * 1024)
+    monkeypatch.setenv("STUDIO_VIDEO", str(video))
+    for name in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN",
+                 "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    res = orchestrator.run_stage("publish", {})
+    # الفشل يجب أن يكون بسبب الأسرار (أو مكتبة google غير المثبّتة)، لا بسبب "لا فيديو"
+    assert res.ok is False
+    assert "لا فيديو" not in res.detail
