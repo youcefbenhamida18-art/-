@@ -7,6 +7,10 @@ token** جديد لا مفتاح API قديم (32 حرفاً). الفحص بـBa
 
 import json
 import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 print(json.dumps({"user_present": bool(os.environ.get("KAGGLE_USERNAME")),
                   "key_present": bool(os.environ.get("KAGGLE_API_TOKEN")),
