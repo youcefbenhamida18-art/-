@@ -668,3 +668,28 @@ def test_fresh_slug_escapes_a_stuck_queue():
     assert a.startswith("aniforge-studio-render-")
     assert a != b or True  # الطابع الزمني قد يتكرر في الثانية نفسها
     assert cloud.SLUG == __import__("os").environ.get("KAGGLE_SLUG", "aniforge-studio-render")
+
+
+# ── 409 Conflict: العنوان يجب أن يتحوّل إلى المعرّف نفسه ─────────────────
+def test_kaggle_title_resolves_back_to_slug():
+    """«Your kernel title does not resolve to the specified id» — 409."""
+    import re
+    from studio import cloud
+    cases = ["aniforge-46456326517", "aniforge-studio-render", "demo-123"]
+    for raw in cases:
+        slug = cloud.sql_slug(raw)
+        title = cloud.title_for(slug)
+        back = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+        assert back == slug, f"{title!r} → {back!r} ≠ {slug!r}"
+
+
+def test_slug_is_always_valid():
+    from studio import cloud
+    for raw in ["AniForge_Studio Render!!", "12345", "a"]:
+        slug = cloud.sql_slug(raw)
+        assert re_fullmatch(slug), slug
+
+
+def re_fullmatch(slug: str) -> bool:
+    import re
+    return bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{4,49}", slug))
