@@ -260,3 +260,18 @@ def test_tools_dir_stays_empty_in_the_repo():
     tool_files = [line for line in tracked.splitlines()
                   if line.startswith("tools/") and line.count("/") > 1]
     assert not tool_files, tool_files[:5]
+
+
+def test_oauth_detail_extracts_googles_real_reason():
+    """بدون سبب Google الحقيقي نشخّص بشكل أعمى — وقد أهدرنا تشغيلاً بالفعل."""
+    exc = Exception('("invalid_grant: Token has been expired or revoked.", '
+                    '{"error": "invalid_grant", "error_description": "expired"})')
+    assert publish._oauth_detail(exc).startswith("invalid_grant")
+    assert publish._oauth_detail(Exception("deleted_client")) == "deleted_client"
+
+
+def test_ci_installs_kaggle_library():
+    """Kaggle غير مثبّتة في CI = لا مصادقة ولا رندر سحابي."""
+    text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
+    assert "kaggle>=1.6" in text or '"kaggle' in text
+    assert "import kaggle" in text, "يجب التحقق من الاستيراد بعد التثبيت"
