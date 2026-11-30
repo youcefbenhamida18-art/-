@@ -50,12 +50,13 @@ HEIGHT = int(os.environ.get("HEIGHT", "480"))
 UPSCALE = os.environ.get("UPSCALE", "0") == "1"
 
 HF = "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files"
+# ComfyUI يقرأ من ComfyUI/models/<نوع>/ — التنزيل في مجلد آخر يعني قائمة فارغة
 WEIGHTS = [
-    ("diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors",
+    ("models/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors",
      f"{HF}/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors"),
-    ("text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+    ("models/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
      f"{HF}/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
-    ("vae/wan_2.1_vae.safetensors", f"{HF}/vae/wan_2.1_vae.safetensors"),
+    ("models/vae/wan_2.1_vae.safetensors", f"{HF}/vae/wan_2.1_vae.safetensors"),
 ]
 
 
@@ -199,6 +200,14 @@ def stage_render() -> list[Path]:
     note("wan22", used=False, stage="render", detail="لم تُنزَّل أوزانه",
          reason="Wan2.1-1.3B هو المسار المثبّت للسرعة على T4")
 
+    # أنقاض تشغيل سابق: أوزان نُزّلت في المسار الخطأ (خارج models/)
+    for stale in ("diffusion_models", "text_encoders", "vae"):
+        legacy = COMFY / stale
+        if legacy.is_dir() and any(legacy.iterdir()):
+            size = sum(f.stat().st_size for f in legacy.rglob("*") if f.is_file())
+            shutil.rmtree(legacy, ignore_errors=True)
+            log("legacy_weights_removed", path=str(legacy), mb=round(size / 1e6))
+
     for rel, url in WEIGHTS:
         dest = COMFY / rel
         if dest.exists() and dest.stat().st_size > 1024:
@@ -215,6 +224,21 @@ def stage_render() -> list[Path]:
 
     comfy.DEFAULT_URL = COMFY_URL
     proc = start_comfy()
+    # الخادم وحده يعرف ما يراه: نطبع القوائم كما يعيدها قبل إرسال أي رسم
+    try:
+        info_after = comfy.object_info()
+        for node, field in (("UNETLoader", "unet_name"),
+                            ("CLIPLoader", "clip_name"), ("VAELoader", "vae_name")):
+            choices = ((info_after.get(node) or {}).get("input") or {}) \
+                .get("required", {}).get(field, [None])[0]
+            seen = choices if isinstance(choices, list) else []
+            log("server_sees", node=node, count=len(seen), files=seen[:4])
+            if not seen:
+                note(node, used=False, stage="render",
+                     detail="الخادم لا يرى أي ملف في مجلده",
+                     reason=f"تحقق من {COMFY}/models/")
+    except BaseException as exc:  # noqa: BLE001
+        log("server_probe_failed", error=f"{type(exc).__name__}: {exc}"[:200])
     saved: list[Path] = []
     try:
         for shot in SHOTS:
