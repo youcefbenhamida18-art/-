@@ -31,3 +31,22 @@ audioop-lts==0.2.2; python_version >= "3.13"
 litellm==1.103.1
 # Arabic-script subtitle shaping (HarfBuzz + FreeType wheels, no system libraries)
 khatt[video]==0.4.0
+# أدوات الماكينة اليومية (empire + studio)
+kaggle>=1.6
+six
+pyyaml
+
+requests
+google-api-python-client
+google-auth
+google-auth-httplib2
+edge-tts>=7.0.0
+numpy
+pillow
+matplotlib>=3.6
+arabic-reshaper
+python-bidi
+PyMuPDF
+pypdf
+python-pptx
+python-docx
