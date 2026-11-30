@@ -226,6 +226,33 @@ def push(slug: str = SLUG) -> dict:
     return {"pushed": f"{username}/{slug}", "gpu": True, "auth": info["method"]}
 
 
+TERMINAL_BAD = ("error", "failed", "cancelled", "cancelacknowledged",
+                "cancelacknowledgement", "cancel_acknowledged")
+
+_STATES = {
+    "queued": {"queue", "queued", "queuedkernelworker", "queuedbutcancelrequested"},
+    "running": {"running", "runningkernelworker"},
+    "complete": {"complete", "completed", "success"},
+    "error": {"error", "failed", "failure"},
+    "cancelled": {"cancelled", "canceled", "cancelacknowledged",
+                  "cancelacknowledgement", "cancelacknowledged"},
+}
+
+
+def norm_state(raw) -> str:
+    """«KernelWorkerStatus.ERROR» ليست «error».
+
+    هذا الخطأ بالذات جعل الحلقة Continue بعد الفشل: 181s ثم 226 ثم 271 …
+    حتى 407s والنتيجة كانت محسومة منذ الثانية 181.
+    """
+    text = str(getattr(raw, "status", raw)).strip().lower()
+    key = text.rsplit(".", 1)[-1].replace("_", "").replace("-", "").replace(" ", "")
+    for name, variants in _STATES.items():
+        if key in {v.replace("_", "").replace("-", "") for v in variants}:
+            return name
+    return key or "unknown"
+
+
 QUEUE_HINT = (
     "النواة في طابور Kaggle ولم تبدأ. السبب المعتاد: نواة أخرى تحجز جلسة T4×2 — "
     "Kaggle يمنح جلسة GPU واحدة لكل مستخدم. أوقف أي نواة نشِطة من Kaggle → "
@@ -242,9 +269,8 @@ def clear_stale(slug: str = SLUG) -> dict:
         status = api().kernels_status(ref)
     except BaseException as exc:  # noqa: BLE001
         return {"known": False, "note": f"{type(exc).__name__}: {exc}"[:120]}
-    state = str(getattr(status, "status", status)).lower()
-    if state in ("running", "queued", "queuedkernelworker", "queued_kernel_worker",
-                 "queued_but_cancel_requested"):
+    state = norm_state(status)
+    if state in ("running", "queued"):
         try:
             api().kernels_cancel(ref)
             print(f"  ⌫ أُلغيت نواة سابقة كانت «{state}» — كانت ستأخذ مكان الجلسة",
@@ -272,7 +298,7 @@ def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45,
     while time.time() < end:
         try:
             status = obj.kernels_status(ref)
-            state = str(getattr(status, "status", status)).lower()
+            state = norm_state(status)
         except BaseException as exc:  # noqa: BLE001
             print(f"  · تعذّر قراءة الحالة ({type(exc).__name__}) — نعيد المحاولة",
                   flush=True)
@@ -282,12 +308,16 @@ def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45,
         if state != last:
             print(f"  · Kaggle: {state} (بعد {elapsed}s)", flush=True)
             last = state
-        else:
+        elif state == "running" and elapsed % 300 < poll:
             print(f"  · {state} … {elapsed}s", flush=True)
-        if state in ("complete", "error", "cancelacknowledged", "cancel_acknowledged"):
+        if state in ("complete", "error", "cancelled"):
+            failure = getattr(status, "failure_message", None)
+            if state != "complete":
+                print(f"\n⛔ توقّف عند {elapsed}s — الحالة: {state}"
+                      + (f" — {failure}" if failure else ""), flush=True)
             return {"status": state, "ok": state == "complete", "seconds": elapsed,
-                    "failure": getattr(status, "failure_message", None)}
-        if "queue" in state:
+                    "failure": failure}
+        if state == "queued":
             queued_since = queued_since or time.time()
             if time.time() - queued_since > queue_timeout:
                 return {"status": "queued_timeout", "ok": False, "seconds": elapsed,
@@ -401,10 +431,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}[:300],
                              ensure_ascii=False))
             return 3
-        state = str(getattr(status, "status", status)).lower()
+        state = norm_state(status)
         print(json.dumps({"slug": ref, "status": state,
                           "failure": getattr(status, "failure_message", None),
-                          "hint": QUEUE_HINT if "queue" in state else None},
+                          "hint": QUEUE_HINT if state == "queued" else None},
                          ensure_ascii=False, indent=2, default=str))
         return 0
     if "--cancel" in argv:

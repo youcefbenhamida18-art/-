@@ -591,3 +591,33 @@ def test_wait_gives_up_on_queue_with_reason():
     src = Path("studio/cloud.py").read_text(encoding="utf-8")
     assert "queue_timeout" in src
     assert '"queued_timeout"' in src
+
+
+# ── الحالة: Kaggle يكتب KernelWorkerStatus.ERROR لا "error" ───────────────
+def test_kaggle_status_is_normalised_so_failure_stops_immediately():
+    """هذا الخطأ جعل الحلقة تستمر 226 ثانية بعد أن كانت النتيجة محسومة."""
+    from studio import cloud
+
+    class S:
+        def __init__(self, status):
+            self.status = status
+
+    cases = {
+        "KernelWorkerStatus.ERROR": "error",
+        "KernelWorkerStatus.RUNNING": "running",
+        "KernelWorkerStatus.QUEUED": "queued",
+        "KernelWorkerStatus.COMPLETE": "complete",
+        "KernelWorkerStatus.CANCEL_ACKNOWLEDGED": "cancelled",
+        "Complete": "complete",
+        "error": "error",
+    }
+    for raw, expected in cases.items():
+        assert cloud.norm_state(S(raw)) == expected, raw
+        assert cloud.norm_state(raw) == expected, raw
+
+
+def test_wait_returns_on_first_error_state():
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    body = src[src.index("def wait("):src.index("def fetch(")]
+    assert 'in ("complete", "error", "cancelled")' in body
+    assert "⛔" in body, "التوقف يجب أن يُعلن لا أن يمرّ صامتاً"
