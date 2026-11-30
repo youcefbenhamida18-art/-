@@ -388,3 +388,22 @@ def test_kaggle_introspect_reports_username_mismatch(monkeypatch):
     monkeypatch.setenv("KAGGLE_USERNAME", "wronguser")
     out = cloud.introspect()
     assert "username_matches" in out or out["step"] == "no_token"
+
+
+def test_kaggle_sdk_module_path_is_discovered_not_assumed():
+    """المسار يختلف بين إصدارات kagglesdk — نفشّفه بدل افتراضه (فشل فعلي سابق)."""
+    probe = cloud._probe_module()
+    assert probe["ok"] is True, "kagglesdk غير مثبّت أو المسار تغيّر"
+    assert "oauth_service" in probe["module"] or "introspect" in probe["module"]
+
+
+def test_kaggle_introspect_reaches_the_api(monkeypatch, tmp_path):
+    """بدون شبكة يقول introspect السبب، ومع التوكن يحاول فعلاً API Kaggle."""
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "KGAT_" + "x" * 32)
+    monkeypatch.setenv("KAGGLE_USERNAME", "someone")
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path))
+    out = cloud.introspect()
+    assert out["ok"] is False
+    assert out["step"] in {"introspect", "introspect_inactive"}
+    if out["step"] == "introspect":
+        assert "IntrospectToken" in out["detail"] or "SSL" in out["detail"] or "Error" in out["detail"]

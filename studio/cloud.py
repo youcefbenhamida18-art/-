@@ -71,6 +71,19 @@ def token_shape() -> dict:
     }
 
 
+def _probe_module() -> dict:
+    """فحص ذاتي: هل مسار kagglesdk موجود في هذه النسخة؟ (يُرجع اسم الوحدة)"""
+    for module_path in ("kagglesdk.security.types.oauth_service",
+                        "kagglesdk.security.types.introspect_token_request"):
+        try:
+            module = __import__(module_path, fromlist=["IntrospectTokenRequest"])
+        except ImportError:
+            continue
+        if getattr(module, "IntrospectTokenRequest", None):
+            return {"ok": True, "module": module_path}
+    return {"ok": False, "module": None}
+
+
 def introspect() -> dict:
     """يفحص التوكن مباشرة بابتعاد عن sys.exit الذي في KaggleApi.authenticate.
 
@@ -85,16 +98,30 @@ def introspect() -> dict:
     write_credentials()
     try:
         from kagglesdk import KaggleClient  # type: ignore
-        from kagglesdk.kaggle_env import KaggleEnv  # type: ignore
-        from kagglesdk.security.types.introspect_token_request import (  # type: ignore
-            IntrospectTokenRequest,
-        )
+        from kaggle.api.kaggle_api_extended import KaggleApi  # type: ignore
+
+        # المسار يختلف بين إصدارات kagglesdk — نبحث عنه بدل افتراضه
+        IntrospectTokenRequest = None
+        for module_path in ("kagglesdk.security.types.oauth_service",
+                            "kagglesdk.security.types.introspect_token_request"):
+            try:
+                module = __import__(module_path, fromlist=["IntrospectTokenRequest"])
+                IntrospectTokenRequest = getattr(module, "IntrospectTokenRequest", None)
+                if IntrospectTokenRequest:
+                    break
+            except ImportError:
+                continue
+        if IntrospectTokenRequest is None:
+            return {"ok": False, "step": "import",
+                    "detail": "IntrospectTokenRequest غير موجود في هذه النسخة من kagglesdk"}
     except ImportError as exc:
         return {"ok": False, "step": "import", "detail": f"{type(exc).__name__}: {exc}"}
 
     try:
-        client = KaggleClient(env=KaggleEnv.PROD, api_token=token)
-        with client:
+        # نبني العميل عبر KaggleApi نفسه حتى تُقرأ البيئة والاعتماد كما يقرأها هو
+        api_obj = KaggleApi()
+        api_obj._load_config()
+        with api_obj.build_kaggle_client() as client:
             request = IntrospectTokenRequest()
             request.token = token
             response = client.security.oauth_client.introspect_token(request)
