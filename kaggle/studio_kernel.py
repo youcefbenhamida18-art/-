@@ -33,6 +33,7 @@ COMFY_URL = os.environ.get("COMFY_URL", "http://127.0.0.1:8188")
 REPO = os.environ.get("STUDIO_REPO", "https://github.com/youcefbenhamida18-art/-.git")
 OUT = WORK / "renders"
 EVIDENCE: list[dict] = []
+REFERENCE: dict = {}
 TRACE: list[dict] = []
 
 # مشهد 20 ثانية: سبع لقطات مترابطة، نفس الشخصية والإضاءة في كل لقطة،
@@ -180,6 +181,50 @@ def preflight() -> dict:
 
 
 # ── 1. القصة: crewai ────────────────────────────────────────────────────
+def load_reference() -> dict:
+    """يقرأ reference/look.json و motion.json من المستودع — إن وُجدا.
+
+    هذه هي القيم المقيسة من حلقاتك الفعلية: اللون والإضاءة والإيقاع.
+    بدونها نستخدم نصاً محافظاً ونقول ذلك في inventory.
+    """
+    base = WORK / "studio" / ".." / "reference"
+    alt = WORK / "repo" / "reference"
+    for folder in (alt, base):
+        look, motion = folder / "look.json", folder / "motion.json"
+        if look.exists():
+            try:
+                payload = {"look": json.loads(look.read_text(encoding="utf-8"))}
+                if motion.exists():
+                    payload["motion"] = json.loads(motion.read_text(encoding="utf-8"))
+                note("reference", used=True, stage="story",
+                     detail=f"مقيس من {payload['look'].get('frames', 0)} لقطة: "
+                            f"تشبّع {payload['look'].get('saturation')} · "
+                            f"قطع {payload.get('motion', {}).get('cuts_per_second')}/ث")
+                return payload
+            except Exception as exc:  # noqa: BLE001
+                log("reference_unreadable", error=str(exc)[:200])
+    note("reference", used=False, stage="story", detail="لا مرجع مقيس في المستودع",
+         reason="ضع الحلقات في reference/source وشغّل stage=reference")
+    return {}
+
+
+def reference_suffix(reference: dict) -> str:
+    """لاحقة التوجيه من القياس الفعلي — نفس منطق studio.reference."""
+    look = reference.get("look") or {}
+    motion = reference.get("motion") or {}
+    colours = ", ".join(c.get("hex", "") for c in (look.get("palette") or [])[:3])
+    parts = ["ufotable anime style", "cel shaded", "dramatic rim lighting",
+             "cinematic composition", "ultra detailed background",
+             "moving trees swept by wind", "heavy falling rain particles"]
+    if (look.get("saturation") or 0) > 0.6:
+        parts.append(f"vivid saturated palette ({colours})")
+    if (motion.get("cuts_per_second") or 0) > 1.2:
+        parts.append("rapid cuts, high energy, motion blur on blades")
+    elif (motion.get("motion") or 0) > 0.05:
+        parts.append("dynamic camera, clear motion")
+    return ", ".join(parts)
+
+
 def stage_story() -> dict | None:
     if pip("crewai"):
         note("crewai", used=False, stage="story",
@@ -277,10 +322,15 @@ def stage_render() -> list[Path]:
         have_vhs = "VHS_VideoCombine" in probe
         log("sink_choice", vhs=have_vhs,
             reason="mp4 مباشرة" if have_vhs else "SaveAnimatedWEBP احتياطاً")
+        suffix = reference_suffix(REFERENCE)
+        log("style_suffix", text=suffix[:200])
         for shot in SHOTS:
             log("render_start", code=shot["code"])
             make = comfy.wan_t2v if have_vhs else comfy.wan_t2v_webp
-            graph = make(shot["prompt"], width=WIDTH, height=HEIGHT,
+            prompt = shot["prompt"]
+            if suffix not in prompt:
+                prompt = f"{prompt}, {suffix}"
+            graph = make(prompt, width=WIDTH, height=HEIGHT,
                          frames=FRAMES, steps=STEPS, seed=int(shot.get("seed", 42)))
             info = comfy.object_info()
             graph, fixed = comfy.repair(graph, info)
@@ -594,6 +644,8 @@ def main() -> int:
             sh(["cp", "-r", str(WORK / "repo" / "studio"), str(WORK / "studio")])
         log("studio_code_ready")
 
+        global REFERENCE
+        REFERENCE = load_reference()
         stage_story()
         shots = stage_render()
         wav = stage_audio()

@@ -47,6 +47,7 @@ def _kaggle_ready() -> list[str]:
 
 
 REQUIRES = {
+    "reference": (["ffmpeg"], "استخراج اللون والإضاءة والإيقاع من حلقاتك المرجعية"),
     "status": ([], "حالة نواة Kaggle فقط — لا تدفع شيئاً"),
     "fetch": ([], "سحب ناتج نواة انتهت — يستخدم kaggle-api مباشرة"),
     "story": (["crewai"], "وكلاء يكتبون السيناريو (يعملون بلا GPU مع نموذج سحابي)"),
@@ -80,6 +81,23 @@ def plan() -> list[dict]:
         rows.append({"stage": stage, "needs": keys, "why": why,
                      "ready": not blocked, "blocked_by": blocked})
     return rows
+
+
+def _reference(ctx: dict) -> StageResult:
+    """يستخرج المرجعيات من الحلقات في reference/source — قياس لا تخمين."""
+    from studio import reference  # noqa: PLC0415
+
+    result = reference.build()
+    if not result.get("ok"):
+        return StageResult("reference", False, str(result.get("reason")) +
+                           " · " + str(result.get("hint", "")))
+    look, motion = result["look"], result["motion"]
+    detail = (f"{result['frames']} لقطة · {result['characters']} شخصية · "
+              f"تشبّع {look['saturation']:.2f} · تباين {look['contrast']:.2f} · "
+              f"قطع {motion.get('cuts_per_second')}/ث · "
+              f"لقطة {motion.get('avg_shot_seconds')}ث")
+    return StageResult("reference", True, detail,
+                       [str(reference.LOOK), str(reference.MOTION)])
 
 
 def _kernel_status(ctx: dict) -> StageResult:
@@ -299,7 +317,7 @@ def _publish(ctx: dict) -> StageResult:
     return StageResult("publish", True, f"{res['url']} (جودة: {verdict})", [res["url"]])
 
 
-RUNNERS = {"status": _kernel_status, "fetch": _kernel_fetch, "story": _story, "render": _render, "audio": _audio,
+RUNNERS = {"reference": _reference, "status": _kernel_status, "fetch": _kernel_fetch, "story": _story, "render": _render, "audio": _audio,
            "lipsync": _lipsync, "edit": _edit, "publish": _publish}
 
 

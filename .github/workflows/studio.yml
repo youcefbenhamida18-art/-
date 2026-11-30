@@ -12,7 +12,7 @@ on:
         description: "المرحلة"
         type: choice
         default: plan
-        options: [plan, status, fetch, story, render, audio, lipsync, edit, publish, all]
+        options: [plan, status, fetch, reference, story, render, audio, lipsync, edit, publish, all]
       project:
         type: string
         default: snow-moon-demo
@@ -206,6 +206,12 @@ jobs:
             data/renders/
             data/renders/**
             data/kaggle_out/**
+            reference/look.json
+            reference/motion.json
+            reference/shots.json
+            reference/prompts.md
+            reference/frames/
+            reference/faces/
             data/episode*.mp4
             data/*.mp4
             studio_run.log

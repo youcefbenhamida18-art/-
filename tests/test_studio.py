@@ -862,3 +862,69 @@ def test_fetch_stage_does_not_shadow_the_cloud_module():
     body = src[src.index("def _kernel_fetch"):src.index("def _story(")]
     assert "from studio import cloud" not in body
     assert "cloud.pick_episode" in body
+
+
+# ── المرجع الحقيقي: قياس من الحلقات لا تخمين ─────────────────────────────
+def test_reference_measures_cuts_from_a_real_video():
+    """3 مشاهد في 6 ثوان = قطعتان. القياس يجب أن يقول ذلك."""
+    import subprocess
+    import imageio_ffmpeg
+    from studio import reference
+
+    tmp = Path("/tmp/ref_test")
+    for old in (tmp / "src").glob("*.mkv") if (tmp / "src").exists() else []:
+        old.unlink()
+    (tmp / "src").mkdir(parents=True, exist_ok=True)
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    target = tmp / "src" / "three_shots.mkv"
+    args = [ff, "-y", "-v", "error"]
+    for colour in ("0x1030a0", "0xd03020", "0x20a060"):
+        args += ["-f", "lavfi", "-i", f"color=c={colour}:s=320x180:d=2:r=24"]
+    args += ["-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]", "-map", "[v]",
+             "-c:v", "libx264", str(target)]
+    subprocess.run(args, check=True, timeout=300)
+
+    profile = reference.motion_profile(target, samples=30)
+    assert profile["duration"] > 5.5
+    assert profile["cuts"] == 2, f"متوقع قطعتان، النتيجة {profile['cuts']}"
+
+
+def test_reference_probe_works_without_ffprobe():
+    """ffprobe غير مضمون — المدة تُقرأ من ffmpeg -i بدلاً من {}."""
+    import imageio_ffmpeg
+    from studio import reference
+
+    ff = Path(imageio_ffmpeg.get_ffmpeg_exe())
+    if (ff.parent / "ffprobe").exists():
+        return  # ffprobe موجود: لا معنى للاختبار
+    video = Path("/tmp/ref_test/src/three_shots.mkv")
+    assert reference.probe(video)["duration"] > 5
+
+
+def test_style_suffix_comes_from_measured_values():
+    from studio import reference
+    import json
+    look, motion = reference.LOOK, reference.MOTION
+    backup = (look.read_text() if look.exists() else None,
+              motion.read_text() if motion.exists() else None)
+    try:
+        look.write_text(json.dumps({"saturation": 0.8, "palette": [{"hex": "#123456"}]}),
+                        encoding="utf-8")
+        motion.write_text(json.dumps({"cuts_per_second": 2.0, "motion": 0.12}),
+                          encoding="utf-8")
+        suffix = reference.style_suffix()
+        assert "#123456" in suffix          # اللون مقيس لا مُختار
+        assert "rapid cuts" in suffix       # الإيقاع مقيس
+    finally:
+        for path, text in zip((look, motion), backup):
+            if text is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(text, encoding="utf-8")
+
+
+def test_reference_stage_is_wired():
+    from studio import orchestrator
+    assert "reference" in orchestrator.REQUIRES
+    text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
+    assert "reference" in text.split("options:")[1].split("]")[0]
