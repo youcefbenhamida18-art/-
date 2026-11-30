@@ -235,3 +235,33 @@ def test_publish_accepts_a_supplied_video_path(monkeypatch, tmp_path):
     # الفشل يجب أن يكون بسبب الأسرار (أو مكتبة google غير المثبّتة)، لا بسبب "لا فيديو"
     assert res.ok is False
     assert "لا فيديو" not in res.detail
+
+
+def test_lock_file_records_all_seventeen_submodules():
+    from studio import pull
+
+    rows = pull.write_lock()
+    submodules = [t for t in tools.TOOLS if t.kind == "submodule"]
+    assert len(rows) == len(submodules) == 17
+    for name, row in rows.items():
+        assert row["sha"], f"{name} بلا SHA — القفل لا يستطيع إعادة المؤشر"
+        assert len(row["sha"]) == 40
+
+
+def test_restore_rebuilds_gitlinks_that_git_add_swept_away():
+    import subprocess
+
+    from studio import pull
+
+    # محاكاة ما يفعله `git add -A`: مسح المؤشرات من الفهرس
+    for tool in tools.TOOLS:
+        if tool.kind == "submodule":
+            subprocess.run(["git", "rm", "--cached", "-q", f"tools/{tool.name}"],
+                           capture_output=True)
+    before = subprocess.run(["git", "ls-files", "-s"], capture_output=True,
+                            text=True).stdout.count("160000")
+    restored = pull.restore()
+    after = subprocess.run(["git", "ls-files", "-s"], capture_output=True,
+                           text=True).stdout.count("160000")
+    assert before == 0
+    assert restored == 17 and after == 17

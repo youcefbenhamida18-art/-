@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -62,6 +63,47 @@ def drop(name: str, *, quiet: bool = False) -> bool:
     return True
 
 
+LOCK = ROOT / "tools.lock.json"
+
+
+def write_lock() -> dict:
+    """يسجّل SHA كل أداة — مصدر الحقيقة الذي يُعاد به بناء المؤشرات."""
+    rows = {}
+    for tool in tools.TOOLS:
+        if tool.kind != "submodule":
+            continue
+        out = subprocess.run(["git", "ls-tree", "HEAD", f"tools/{tool.name}"],
+                             cwd=str(ROOT), capture_output=True, text=True)
+        sha = out.stdout.split()[2] if out.stdout.strip() else None
+        if sha is None:
+            out = subprocess.run(["git", "ls-remote", tool.url + ".git", "HEAD"],
+                                 capture_output=True, text=True)
+            sha = out.stdout.split()[0] if out.stdout.strip() else None
+        rows[tool.name] = {"repo": tool.repo, "sha": sha}
+    LOCK.write_text(json.dumps(rows, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    return rows
+
+
+def restore() -> int:
+    """يعيد بناء gitlinks من tools.lock.json بعد أي `git add -A` يمسحها.
+
+    السبب: ملف .gitignore يحتوي `tools/*` (كي لا يُلتزم محتوى الأدوات)، وgit
+    يعامل المؤشرات كأنها محذوفة عند `git add -A`. القفل يعيدها بنفس SHA.
+    """
+    if not LOCK.exists():
+        write_lock()
+    rows = json.loads(LOCK.read_text(encoding="utf-8"))
+    count = 0
+    for name, row in rows.items():
+        if not row.get("sha"):
+            print(f"  ⚠ {name}: لا SHA في القفل")
+            continue
+        subprocess.run(["git", "update-index", "--add", "--cacheinfo",
+                        f"160000,{row['sha']},tools/{name}"], cwd=str(ROOT), check=True)
+        count += 1
+    return count
+
+
 def status() -> dict:
     rows = {}
     for tool in tools.TOOLS:
@@ -98,6 +140,13 @@ def main(argv: list[str] | None = None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
+        return 0
+    if argv[0] == "--lock":
+        rows = write_lock()
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    if argv[0] == "--restore":
+        print(f"أُعيدت {restore()} مؤشرات من {LOCK.name}")
         return 0
     if argv[0] == "--status":
         rows = status()
