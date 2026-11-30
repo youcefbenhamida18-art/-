@@ -60,14 +60,25 @@ def check_auth() -> dict:
         return {"ok": False, "step": "credentials", **info}
     try:
         obj = api()
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "step": "authenticate", "error": str(exc)[:300], **info}
+    except SystemExit as exc:
+        # kaggle 2.x يطبع رسالة المساعدة ثم sys.exit — وهي ليست استثناءً عادياً
+        return {"ok": False, "step": "authenticate",
+                "error": f"kaggle رفض التوكن وأنهى العملية (code={exc.code}) — "
+                         "تأكد أن KAGGLE_API_TOKEN صادر من نفس الحساب KAGGLE_USERNAME",
+                **info}
+    except BaseException as exc:  # noqa: BLE001
+        return {"ok": False, "step": "authenticate",
+                "error": f"{type(exc).__name__}: {exc}"[:300], **info}
     # الملاحظة: نطلب قائمة نوايانا فقط للتأكد أن التوكن مقبول
     try:
         mine = obj.kernels_list(mine=True, page=1)
         return {"ok": True, "step": "authenticated", "kernels_found": len(mine or []), **info}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "step": "kernels_list", "error": str(exc)[:300], **info}
+    except SystemExit as exc:
+        return {"ok": False, "step": "kernels_list",
+                "error": f"sys.exit({exc.code}) أثناء سرد النوايّ", **info}
+    except BaseException as exc:  # noqa: BLE001
+        return {"ok": False, "step": "kernels_list",
+                "error": f"{type(exc).__name__}: {exc}"[:300], **info}
 
 
 def metadata(username: str, slug: str = SLUG) -> dict:

@@ -121,32 +121,8 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-        run: |
-          python - <<'PY'
-          import json, os, pathlib
-          from studio import cloud, publish
-
-          kag = cloud.check_auth()
-          yt = publish.diagnose()
-          summary = ["## نتيجة المصادقة", "",
-                     f"**Kaggle**: {kag.get('step')} — {'✅' if kag.get('ok') else '✖'}"]
-          if kag.get("error"):
-              summary += ["", "```", str(kag["error"])[:800], "```"]
-          summary += ["", f"**YouTube**: {yt.get('token')} (step={yt.get('step')})"]
-          if yt.get("hint"):
-              summary += ["", f"> {yt['hint']}"]
-          pathlib.Path(os.environ.get("GITHUB_STEP_SUMMARY", "/tmp/summary.md")).write_text(
-              "\n".join(summary), encoding="utf-8")
-
-          # stdout فقط → تعليقات مرئية على صفحة التشغيل
-          print(f"::notice title=Kaggle::{kag.get('step')} ok={kag.get('ok')} "
-                f"user={kag.get('username') or '-'}")
-          if kag.get("error"):
-              print(f"::error title=Kaggle auth::{str(kag['error'])[:600]}")
-          print(f"::notice title=YouTube::{yt.get('token')} step={yt.get('step')}")
-          if yt.get("hint"):
-              print(f"::error title=YouTube auth::{yt['hint'][:600]}")
-          PY
+          PYTHONUNBUFFERED: "1"
+        run: python -m studio.diagnose --ci
 
       - name: تنفيذ المرحلة
         if: ${{ inputs.stage != 'plan' }}
