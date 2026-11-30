@@ -693,3 +693,10 @@ def test_slug_is_always_valid():
 def re_fullmatch(slug: str) -> bool:
     import re
     return bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{4,49}", slug))
+
+
+def test_stale_kernel_can_be_deleted_when_cancel_is_denied():
+    """إلغاء النواة العالقة مرفوض — الحذف هو المخرج."""
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    body = src[src.index("def clear_stale"):src.index("def wait(")]
+    assert "kernels_delete" in body
