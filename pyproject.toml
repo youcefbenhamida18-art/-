@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aniforge-studio"
+version = "0.4.0"
+description = "Orchestration over real production tools: ComfyUI/Wan, piper, rhubarb, ffmpeg, Kaggle, YouTube"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+# ما يعمل على CPU — يُثبَّت في CI
+base = [
+  "google-api-python-client>=2.100",
+  "google-auth>=2.23",
+  "google-auth-httplib2>=0.1",
+  "kaggle>=1.6",
+  "pillow>=10.0",
+  "numpy>=1.26",
+  "crewai>=0.60",
+]
+# على جهاز/Kaggle فيه GPU فقط
+gpu = ["torch>=2.2", "diffusers>=0.31", "transformers>=4.44", "accelerate>=0.34"]
+audio = ["piper-tts>=1.2"]
+test = ["pytest>=8.0"]
+
+[tool.setuptools]
+packages = ["studio", "studio.bus"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

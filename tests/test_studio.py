@@ -1,0 +1,262 @@
+"""اختبارات الربط — كل اختبار يتحقق من سلك حقيقي، لا من استيراد ناجح."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from studio import cloud, orchestrator, publish, quality, tools
+from studio.bus import comfy, media
+
+
+# ── السجل ────────────────────────────────────────────────────────────────
+def test_every_stage_has_real_tools():
+    for stage in tools.STAGES:
+        assert tools.stage_tools(stage), stage
+
+
+def test_no_placeholder_repos_or_roles():
+    for t in tools.TOOLS:
+        assert "/" in t.repo and t.url.startswith("https://github.com/"), t.key
+        assert t.role.strip(), t.key
+        assert t.kind in {"submodule", "cli", "import", "http"}, t.key
+
+
+def test_dead_links_were_resolved_to_real_repos():
+    """10 روابط في رسالة المالك أعادت 404 — كل واحدة لها مستودع حقيقي الآن."""
+    fixed = {t.dead_link: t.repo for t in tools.TOOLS if t.dead_link}
+    expected = {
+        "OpenMontage/OpenMontage": "OpenMontageInc/OpenMontage",
+        "Toonflow/Toonflow": "HBAI-Ltd/Toonflow-app",
+        "aimangastudio/aimangastudio": "morsoli/aimangastudio",
+        "slizievsky/video-2-x": "k4yt3x/video2x",
+        "Jandedoup/automatic-subtitles": "m1guelpf/auto-subtitle",
+        "butterbread/Rhubarb-Lip-Sync": "DanielSWolf/rhubarb-lip-sync",
+        "OpenTalker/LatentSync": "bytedance/LatentSync",
+    }
+    assert expected.items() <= fixed.items()
+
+
+def test_report_is_honest_about_this_machine():
+    data = tools.report()
+    assert data["total"] == len(tools.TOOLS)
+    assert all(r["how"] for r in data["tools"]), "كل أداة تشرح حالتها"
+
+
+def test_ensure_names_missing_tools():
+    problems = tools.ensure(["comfyui"])
+    assert problems and "comfyui" in problems[0]
+
+
+def test_submodule_lock_matches_registry():
+    lock = json.loads(Path("tools.lock.json").read_text())
+    assert set(lock) == {t.key for t in tools.SUBMODULES}
+    for key, row in lock.items():
+        assert len(row["sha"]) == 40, key
+        assert row["repo"] == tools.BY_KEY[key].repo
+
+
+# ── ComfyUI ──────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("name, kwargs", [
+    ("wan_t2v", {}),
+    ("animatediff_ipadapter", {"character_image": "tanjiro.png"}),
+    ("controlnet_pose", {"pose_image": "pose.png"}),
+    ("ltx_i2v", {"image_name": "ref.png"}),
+])
+def test_graphs_reference_only_declared_nodes(name, kwargs):
+    graph = comfy.GRAPHS[name]("a swordsman strikes", **kwargs)
+    for nid, node in graph.items():
+        assert "class_type" in node and "inputs" in node
+        for value in node["inputs"].values():
+            if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str):
+                assert value[0] in graph, f"{name}:{nid} → عقدة مفقودة {value[0]}"
+
+
+def test_character_consistency_uses_ipadapter():
+    """ثبات الشخصية قرار معماري: يجب أن يمر عبر IP-Adapter لا عبر الوصف النصي."""
+    graph = comfy.animatediff_ipadapter("fight", character_image="c.png")
+    classes = {n["class_type"] for n in graph.values()}
+    assert "IPAdapter" in classes and "IPAdapterUnifiedLoader" in classes
+    assert any(n["class_type"] == "ADE_AnimateDiffLoaderGen1" for n in graph.values())
+
+
+def test_no_14b_model_in_any_graph():
+    """T4 = 16GB. اختبار يمنع إدخال 14B في مسار T4 بالخطأ."""
+    kwargs = {"character_image": "c.png", "pose_image": "p.png", "image_name": "i.png"}
+    for name, fn in comfy.GRAPHS.items():
+        import inspect
+
+        allowed = inspect.signature(fn).parameters
+        blob = json.dumps(fn("p", **{k: v for k, v in kwargs.items() if k in allowed}))
+        assert "14B" not in blob, f"{name} يستخدم نموذج 14B — لا يعمل على T4"
+
+
+def test_comfy_refuses_without_server():
+    if comfy.available():
+        pytest.skip("ComfyUI يعمل")
+    with pytest.raises(ConnectionError):
+        comfy.submit(comfy.wan_t2v("x"))
+
+
+# ── الأدوات ──────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("key, call", [
+    ("piper", lambda: media.piper_say("x", "/tmp/a.wav")),
+    ("rhubarb", lambda: media.rhubarb(Path("/tmp/a.wav"))),
+    ("whisper", lambda: media.whisper(Path("/tmp/a.mp4"))),
+    ("real_esrgan", lambda: media.upscale_image(Path("/tmp/a.png"), Path("/tmp/b.png"))),
+    ("video2x", lambda: media.video2x(Path("/tmp/a.mp4"), Path("/tmp/b.mp4"))),
+])
+def test_missing_tools_fail_with_install_command(key, call, monkeypatch):
+    cmd = {"piper": "piper", "rhubarb": "rhubarb", "whisper": "whisper",
+           "real_esrgan": "realesrgan-ncnn-vulkan", "video2x": "video2x"}[key]
+    if media.which(cmd):
+        pytest.skip(f"{cmd} مثبّت هنا")
+    with pytest.raises(media.ToolMissing) as exc:
+        call()
+    assert exc.value.key == key
+    assert exc.value.install
+
+
+def test_viseme_mapping_covers_every_rhubarb_symbol():
+    cues = [media.Cue(0, 0.1, s) for s in "ABCDEFGHX"]
+    names = [v["viseme"] for v in media.cues_to_visemes(cues)]
+    assert len(names) == 9 and all(n != "rest" for n in names[:8])
+
+
+# ── المنسّق: لا بديل صامت ────────────────────────────────────────────────
+def test_orchestrator_refuses_stage_without_tools():
+    res = orchestrator.run_stage("render", {})
+    assert res.ok is False and res.blocked_by
+
+
+def test_run_stops_at_first_failure():
+    results = orchestrator.run(["story", "render"])
+    assert len(results) == 1 and results[0].ok is False
+
+
+def test_plan_lists_all_stages():
+    rows = orchestrator.plan()
+    assert {r["stage"] for r in rows} == set(orchestrator.REQUIRES)
+    assert all(r["why"] and r["needs"] for r in rows)
+
+
+# ── بوابة الجودة ─────────────────────────────────────────────────────────
+def test_reference_thresholds_come_from_the_actual_frames():
+    ref = quality.measure_reference()
+    assert ref["frames"] >= 3
+    observed = ref["observed"]
+    # العتبة يجب ألا تتجاوز ما رُصد فعلاً — وإلا صارت مستحيلة
+    assert quality.TARGET.saturation <= observed["saturation"]["min"] + 0.01
+    assert quality.TARGET.colourfulness <= observed["colourfulness"]["min"] + 0.01
+
+
+def test_grade_passes_a_reference_frame():
+    from PIL import Image
+
+    metrics = quality.measure_frame(Image.open(sorted(quality.REFERENCE.glob("*.jpg"))[0]))
+    result = quality.grade(metrics)
+    assert result["score"] >= 0.8, result["checks"]
+
+
+def test_grade_rejects_a_grey_frame():
+    from PIL import Image
+
+    grey = Image.new("RGB", (1920, 1080), (128, 128, 128))
+    result = quality.grade(quality.measure_frame(grey))
+    assert result["ok"] is False
+    assert any("ffmpeg" in step or "Real-ESRGAN" in step
+               for step in quality.fix_plan(result))
+
+
+# ── النشر ────────────────────────────────────────────────────────────────
+def test_secret_names_match_the_repository_page():
+    assert publish.SECRETS == ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN",
+                               "KAGGLE_USERNAME", "KAGGLE_API_TOKEN")
+
+
+def test_secret_report_never_leaks_values(monkeypatch):
+    monkeypatch.setenv("YT_CLIENT_ID", "1234-abcdef.apps.googleusercontent.com")
+    monkeypatch.setenv("YT_REFRESH_TOKEN", "1//0gSECRET-refresh")
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "kaggle-secret-token-value")
+    blob = json.dumps(publish.secret_report())
+    for value in ("1234-abcdef", "1//0gSECRET", "kaggle-secret-token-value"):
+        assert value not in blob
+    assert publish.secret_report()["YT_CLIENT_ID"]["present"] is True
+
+
+def test_secret_report_flags_whitespace(monkeypatch):
+    monkeypatch.setenv("YT_CLIENT_ID", "abc\n")
+    assert "warning" in publish.secret_report()["YT_CLIENT_ID"]
+
+
+def test_missing_secrets_are_named(monkeypatch):
+    for name in publish.SECRETS[:3]:
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(publish.PublishError) as exc:
+        publish.credentials()
+    assert exc.value.step == "config" and "YT_CLIENT_ID" in str(exc.value)
+
+
+def test_deleted_client_hint_is_actionable():
+    hint = publish.auth_hint("invalid_grant: deleted_client")
+    assert "عميل OAuth جديد" in hint
+
+
+def test_no_telegram_in_code():
+    """المالك أمر بعدم الإرسال لتيليجرام — يجب ألا يوجد أي استدعاء."""
+    offenders = []
+    for path in Path("studio").rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        if "telegram_notify" in text or "Bot(token=" in text:
+            offenders.append(str(path))
+    assert not offenders, offenders
+
+
+# ── Kaggle ───────────────────────────────────────────────────────────────
+def test_kaggle_kernel_requests_gpu_and_uses_repo_code():
+    meta = cloud.metadata("someone")
+    assert meta["enable_gpu"] and meta["enable_internet"] and meta["is_private"]
+    text = cloud.KERNEL.read_text(encoding="utf-8")
+    assert "from studio.bus import comfy" in text, "يجب استخدام كود المستودع نفسه"
+    assert "wan2.1_t2v_1.3B" in text
+    assert "studio.bus" in text and "quality" in text
+
+
+def test_kaggle_token_written_with_600(tmp_path, monkeypatch):
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("KAGGLE_USERNAME", "u")
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "tok")
+    monkeypatch.delenv("KAGGLE_KEY", raising=False)
+    info = cloud.write_credentials()
+    assert info["method"] == "access_token"
+    assert (tmp_path / "access_token").stat().st_mode & 0o777 == 0o600
+
+
+def test_kaggle_without_credentials_says_so(tmp_path, monkeypatch):
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path))
+    for name in ("KAGGLE_USERNAME", "KAGGLE_API_TOKEN", "KAGGLE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    info = cloud.write_credentials()
+    assert info["written"] is None and "KAGGLE" in info["reason"]
+
+
+# ── المستودع النظيف ──────────────────────────────────────────────────────
+def test_gitlinks_survive_after_git_add():
+    """`.gitignore` فيه tools/* — القفل يعيد المؤشرات بعد أي git add -A."""
+    from studio import pull
+
+    before = subprocess.run(["git", "ls-files", "-s"], capture_output=True,
+                            text=True).stdout.count("160000")
+    assert before == len(tools.SUBMODULES), f"{before} مؤشرات بدل {len(tools.SUBMODULES)}"
+    assert pull.restore() == len(tools.SUBMODULES)
+
+
+def test_tools_dir_stays_empty_in_the_repo():
+    """المحتوى لا يُلتزم أبداً — المستودع نظيف."""
+    tracked = subprocess.run(["git", "ls-files"], capture_output=True, text=True).stdout
+    tool_files = [line for line in tracked.splitlines()
+                  if line.startswith("tools/") and line.count("/") > 1]
+    assert not tool_files, tool_files[:5]

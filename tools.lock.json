@@ -1,0 +1,107 @@
+{
+  "actions_checkout": {
+    "branch": "main",
+    "repo": "actions/checkout",
+    "sha": "f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a"
+  },
+  "ai_comic_factory": {
+    "branch": "main",
+    "repo": "jbilcke-hf/ai-comic-factory",
+    "sha": "c5dc3c7dafeb593efa3b7c95431ee982965bb524"
+  },
+  "aimangastudio": {
+    "branch": "main",
+    "repo": "morsoli/aimangastudio",
+    "sha": "97c902392a1c0bbf4797bedf1929328157916889"
+  },
+  "autogpt": {
+    "branch": "master",
+    "repo": "Significant-Gravitas/AutoGPT",
+    "sha": "0a0e0111fa9bca0bce3f932dfdde7c77338c96be"
+  },
+  "blender_mcp": {
+    "branch": "main",
+    "repo": "ahujasid/blender-mcp",
+    "sha": "3b8cb5d047408a1cc0d5430deea6d2d85ec67073"
+  },
+  "diff_sensei": {
+    "branch": "main",
+    "repo": "jianzongwu/DiffSensei",
+    "sha": "9fed2ab50c89f19da12d7796edfa6a41eebf23c8"
+  },
+  "hunyuan_video": {
+    "branch": "main",
+    "repo": "Tencent-Hunyuan/HunyuanVideo",
+    "sha": "4eda9cb44c3be82a6b9c4261897cb6bd3cfb084e"
+  },
+  "latentsync": {
+    "branch": "main",
+    "repo": "bytedance/LatentSync",
+    "sha": "a229c3948406bc2cf6eaf4873e662e70c6a04746"
+  },
+  "ltx_video": {
+    "branch": "main",
+    "repo": "Lightricks/LTX-Video",
+    "sha": "50f0aef1297574a4b29acbdb874e3a363a6d5f2e"
+  },
+  "mochi1": {
+    "branch": "main",
+    "repo": "genmoai/models",
+    "sha": "15c9bad662df1fa3e7b53136423695b286484c08"
+  },
+  "open_creator": {
+    "branch": "master",
+    "repo": "krillinai/OpenCreator",
+    "sha": "d4b882d0c02669025f97bb0ad78ef8586a698902"
+  },
+  "open_sora": {
+    "branch": "main",
+    "repo": "hpcaitech/Open-Sora",
+    "sha": "7ad6a96a135feb81f755c84fb391818718f6beb2"
+  },
+  "open_sora_plan": {
+    "branch": "main",
+    "repo": "PKU-YuanGroup/Open-Sora-Plan",
+    "sha": "0491d5789c81105451710bbb2eae6ea63c4fe63c"
+  },
+  "openmontage": {
+    "branch": "main",
+    "repo": "OpenMontageInc/OpenMontage",
+    "sha": "2e003e65fa99a0f329478a2c1cdcf26bc481933a"
+  },
+  "story_diffusion": {
+    "branch": "main",
+    "repo": "HVision-NKU/StoryDiffusion",
+    "sha": "8de45e424887766fdd84dc917436ff8605f00149"
+  },
+  "toonflow": {
+    "branch": "master",
+    "repo": "HBAI-Ltd/Toonflow-app",
+    "sha": "2112d7cd65374d11ce67f64790705618c261f597"
+  },
+  "video_shotcraft": {
+    "branch": "main",
+    "repo": "Vincentwei1021/video-shotcraft",
+    "sha": "28c4648da7ad101cfdce7dd0576d646dca8dc439"
+  },
+  "vimax": {
+    "branch": "main",
+    "repo": "HKUDS/ViMax",
+    "sha": "01b4696ebb54805dc465f5f815f5ee87891909d8"
+  },
+  "wan21": {
+    "branch": "main",
+    "repo": "Wan-Video/Wan2.1",
+    "sha": "9737cba9c1c3c4d04b33fcad41c111989865d315"
+  },
+  "wan22": {
+    "branch": "main",
+    "repo": "Wan-Video/Wan2.2",
+    "sha": "1ea34ff48f87168174e12956e200b1d908b1c5ff"
+  },
+  "waoowaoo": {
+    "branch": "main",
+    "repo": "waooAI/waoowaoo",
+    "sha": "dfec20e32298ed675050329e4a41477024148399"
+  }
+}

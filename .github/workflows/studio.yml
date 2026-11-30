@@ -1,0 +1,131 @@
+name: AniForge Studio
+
+# التشغيل اليدوي: Actions → AniForge Studio → Run workflow
+# الأسماء هنا تطابق صفحة الأسرار حرفياً:
+#   KAGGLE_USERNAME · KAGGLE_API_TOKEN · YT_CLIENT_ID · YT_CLIENT_SECRET · YT_REFRESH_TOKEN
+# لا إرسال لتيليجرام (بأمر المالك).
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "المرحلة"
+        type: choice
+        default: plan
+        options: [plan, story, render, audio, lipsync, edit, publish, all]
+      project:
+        type: string
+        default: snow-moon-demo
+      pull_tools:
+        description: "اسحب أدوات المرحلة ثم احذفها"
+        type: boolean
+        default: false
+      video:
+        description: "مسار/رابط فيديو جاهز للنشر (اختياري)"
+        type: string
+        default: ""
+      privacy:
+        type: choice
+        default: private
+        options: [private, unlisted, public]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: studio-${{ github.ref }}-${{ inputs.stage }}
+  cancel-in-progress: false
+
+jobs:
+  studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: أدوات النظام
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -version | head -1
+
+      - name: حزم بايثون
+        run: |
+          python -m pip install -q --upgrade pip
+          python -m pip install -q -e ".[base]" || \
+            python -m pip install -q google-api-python-client google-auth google-auth-httplib2 kaggle crewai pillow numpy
+          python -m pip install -q pillow numpy
+
+      - name: حالة الأدوات الحقيقية
+        run: python -m studio.tools
+
+      - name: سحب أدوات المرحلة (ثم حذفها)
+        if: ${{ inputs.pull_tools }}
+        run: |
+          python -m studio.pull --all "${{ inputs.stage }}"
+          python -m studio.pull --status
+
+      - name: خطة المراحل
+        run: python -m studio.orchestrator --plan
+
+      - name: تشخيص الأسرار (أسماء وأطوال فقط)
+        if: ${{ always() }}
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          python -m studio.publish --secrets
+          python -c "from studio import cloud; import json; print(json.dumps(cloud.creds_info(), indent=2))"
+
+      - name: تنفيذ المرحلة
+        if: ${{ inputs.stage != 'plan' }}
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          COMFY_URL: ${{ vars.COMFY_URL }}
+          STUDIO_VIDEO: ${{ inputs.video }}
+          STUDIO_PRIVACY: ${{ inputs.privacy }}
+        run: |
+          set -o pipefail
+          if [ "${{ inputs.stage }}" = "all" ]; then
+            python -m studio.orchestrator --run 2>&1 | tee studio_run.log
+          else
+            python -m studio.orchestrator --stage "${{ inputs.stage }}" 2>&1 | tee studio_run.log
+          fi
+
+      - name: سبب التوقف (مرئي على صفحة التشغيل)
+        if: ${{ failure() }}
+        run: |
+          python - <<'PY'
+          import pathlib
+          log = pathlib.Path("studio_run.log")
+          if log.exists():
+              lines = [l.strip() for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+              print("::error title=توقف الخط::" + " | ".join(lines[-6:])[:900])
+          else:
+              print("::error title=توقف الخط::راجع السجل")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: studio-${{ inputs.stage }}-${{ github.run_id }}
+          path: |
+            data/
+            studio_run.log
+          if-no-files-found: warn
+          retention-days: 14
