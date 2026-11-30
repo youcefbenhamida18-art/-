@@ -300,3 +300,20 @@ def test_kaggle_imports_with_token_env(monkeypatch):
         if "SSL" in str(exc) or "Connection" in str(exc) or "MaxRetry" in str(exc):
             pytest.skip("لا شبكة لـapi.kaggle.com في هذه البيئة")
         raise
+
+
+def test_diagnose_never_fails_the_job(monkeypatch):
+    """التشخيص يجب ألا يُسقط التشغيل — غايته أن يشرح، لا أن يمنع."""
+    from studio import diagnose
+
+    monkeypatch.setattr(diagnose, "run", lambda: {
+        "secrets": {}, "kaggle": {"ok": False, "step": "authenticate", "error": "x"},
+        "youtube": {"token": "failed", "step": "token_refresh", "error": "y", "hint": "z"}})
+    assert diagnose.main(["--ci"]) == 0
+
+
+def test_no_nested_heredoc_in_workflow():
+    """heredoc داخل heredoc كسر التعليقات سابقاً — لا يعود."""
+    text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
+    assert text.count("python - <<'PY'") <= 2, "أبقِ منطق بايثون في ملفات، لا داخل الـyaml"
+    assert "studio.diagnose" in text
