@@ -85,8 +85,29 @@ jobs:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         run: |
-          python -m studio.publish --secrets
-          python -c "from studio import cloud; import json; print(json.dumps(cloud.creds_info(), indent=2))"
+          python - <<'PY'
+          import json, os, pathlib
+          from studio import publish, cloud
+
+          sec = publish.secret_report()
+          kag = cloud.creds_info()
+          data = {"secrets": sec, "kaggle": kag}
+          pathlib.Path("data").mkdir(exist_ok=True)
+          pathlib.Path("data/secret_check.json").write_text(
+              json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+          names = ", ".join(f"{k}={'✓' if v['present'] else '✗'}({v['length']})"
+                            for k, v in sec.items())
+          print(json.dumps(data, ensure_ascii=False, indent=2))
+          # تعليق مرئي: أسماء وأطوال فقط — لا قيم
+          print(f"::notice title=الأسرار::{names} | kaggle_user={kag['username'] or '✗'} "
+                f"token={kag['token_length']}")
+          for k, v in sec.items():
+              if not v["present"]:
+                  print(f"::warning title=سر ناقص::{k} غير مرئي لهذا الجوب")
+              elif v.get("warning"):
+                  print(f"::warning title=سر فيه مسافة::{k} — {v['warning']}")
+          PY
 
       - name: تنفيذ المرحلة
         if: ${{ inputs.stage != 'plan' }}
