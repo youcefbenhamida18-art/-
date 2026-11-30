@@ -78,6 +78,13 @@ jobs:
             ${EMPIRE_DAY:+--day "$EMPIRE_DAY"} \
             ${EMPIRE_INDEX:+--index "$EMPIRE_INDEX"} | tee empire_plan.json
 
+      - name: تحقق من اعتماد Kaggle
+        if: always()
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python /tmp/kag_probe.py || true
+
       - name: فحص يوتيوب
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
