@@ -184,6 +184,33 @@ def metadata(username: str, slug: str = SLUG) -> dict:
     }
 
 
+def verify_settings(slug: str = SLUG) -> dict:
+    """ماذا سجّل Kaggle فعلاً لنواتنا؟ GPU والإنترنت.
+
+    السبب الحقيقي للفشل: النواة نُفّذت و`gpu: null` و`nvidia-smi` غير موجود،
+    و`github.com` غير قابل للحل — أي أن Kaggle تجاهل enable_gpu/enable_internet.
+    هذه الدالة تقارن ما طلبناه بما سجّله Kaggle، فلا يبقى تخمين.
+    """
+    username = creds_info()["username"]
+    try:
+        kernels = api().kernels_list(mine=True, page=1, page_size=50) or []
+    except BaseException as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+    for k in kernels:
+        ref = getattr(k, "ref", "") or ""
+        if slug in ref:
+            row = {attr: getattr(k, attr, None) for attr in
+                   ("ref", "title", "enableGpu", "enable_gpu", "enableInternet",
+                    "enable_internet", "isPrivate", "lastRunTime", "totalVotes")}
+            gpu = row.get("enableGpu", row.get("enable_gpu"))
+            net = row.get("enableInternet", row.get("enable_internet"))
+            return {"ok": bool(gpu and net), "found": True,
+                    "gpu": gpu, "internet": net, "raw": {k2: v for k2, v in row.items() if v is not None}}
+    return {"ok": False, "found": False,
+            "error": "النواة غير موجودة في حساب " + username,
+            "hint": "إن كان KAGGLE_USERNAME لا يطابق صاحب التوكن فالنواة تُدفع لحساب آخر"}
+
+
 def push(slug: str = SLUG) -> dict:
     info = write_credentials()
     username = info["username"]
@@ -304,6 +331,9 @@ def main(argv: list[str] | None = None) -> int:
         result["shape"] = token_shape()
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result.get("ok") else 3
+    if "--verify" in argv:
+        print(json.dumps(verify_settings(), ensure_ascii=False, indent=2, default=str))
+        return 0
     if "--push" in argv:
         print(json.dumps(push(), ensure_ascii=False, indent=2))
         return 0
