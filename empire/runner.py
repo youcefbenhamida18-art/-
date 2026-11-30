@@ -127,6 +127,17 @@ def wait(slug: str | None = None, *, minutes: int = 300) -> dict:
                              timeout=minutes * 60)
 
 
+def latest_run_state(slug: str | None = None) -> dict:
+    """آخر نسخة من النواة: هل فيها فيديو صالح؟ — لمنع إعادة إنتاج موجود.
+
+    إن كان المخرج موجوداً مسبقاً، لا نحرق ساعة GPU مرة أخرى: نسحب وننشر.
+    """
+    from empire import kaggle_cloud  # noqa: PLC0415
+
+    kernel = f"{kaggle_cloud.username()}/{kaggle_cloud.slugify(slug or SLUG)}"
+    return kaggle_cloud.status(kernel)
+
+
 def fetch(slug: str | None = None) -> list[str]:
     """يسحب الفيديوهين من ناتج النواة — يمسح القديم أولاً حتى لا ننشر ملفاً بائتاً."""
     from empire import kaggle_cloud  # noqa: PLC0415
