@@ -515,3 +515,18 @@ def test_cloud_can_verify_what_kaggle_recorded():
 def test_workflow_accepts_shot_list():
     text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
     assert "STUDIO_SHOTS" in text
+
+
+# ── العتبة موثّقة ────────────────────────────────────────────────────────
+def test_target_threshold_is_documented_and_loaded():
+    """العتبة تُقرأ من reference/target.yaml — قابلة للتتبع لا أرقاماً في الكود."""
+    path = Path("reference/target.yaml")
+    assert path.exists(), "يجب توثيق العتبة المستخرجة من اللقطات"
+    target = quality.load_target(path)
+    assert target.min_short_side == 1080
+    assert 0 < target.saturation <= 1
+
+
+def test_reference_has_enough_real_frames():
+    frames = list(quality.REFERENCE.glob("*.jpg"))
+    assert len(frames) >= 6, f"قياس الجودة يحتاج لقطات كافية، الموجود {len(frames)}"

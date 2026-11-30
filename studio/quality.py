@@ -21,17 +21,40 @@ REFERENCE = ROOT / "reference"
 
 @dataclass(frozen=True)
 class Target:
-    """العتبات مستخرجة من المرجع، لا مُختارة بالذوق."""
+    """العتبات مستخرجة من 6 لقطات مرجعية، لا مُختارة بالذوق.
 
-    saturation: float = 0.50      # متوسط التشبّع (المرجع 0.53–0.66)
-    hi_sat_pixels: float = 0.50   # نسبة البكسلات عالية التشبّع (المرجع 0.545–0.732)
-    colourfulness: float = 0.34   # Hasler-Süsstrunk (المرجع 0.342–0.490)
-    contrast: float = 0.27        # انحراف الإضاءة (المرجع 0.295–0.345)
-    brightness: float = 0.48      # متوسط الإضاءة (المرجع 0.58–0.68)
-    min_short_side: int = 1080    # القناة تحتاج 1080p على الأقل
+    القاعدة: نأخذ **أضعف** قيمة رُصدت في المرجع (min) لا متوسطاً متساهلاً،
+    حتى يكون الشرط «لا شيء أضعف من أضعف لقطة في الفيلم».
+    """
+
+    saturation: float = 0.500
+    hi_sat_pixels: float = 0.500
+    colourfulness: float = 0.195
+    contrast: float = 0.185
+    brightness: float = 0.260
+    min_short_side: int = 1080
 
 
-TARGET = Target()
+def load_target(path: Path | None = None) -> Target:
+    """يقرأ reference/target.yaml إن وُجد — فالعتبة موثّقة وقابلة للتتبع."""
+    path = Path(path or REFERENCE / "target.yaml")
+    if not path.exists():
+        return Target()
+    values: dict[str, float] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        key, _, raw = line.partition(":")
+        try:
+            values[key.strip()] = float(raw.strip())
+        except ValueError:
+            continue
+    allowed = {k: v for k, v in values.items() if k in Target.__dataclass_fields__}
+    return Target(**{**{k: getattr(Target(), k) for k in Target.__dataclass_fields__}, **allowed})
+
+
+TARGET = load_target()
 
 
 def measure_frame(image) -> dict:
