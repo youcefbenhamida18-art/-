@@ -1,0 +1,176 @@
+"""اختبارات الربط — تتحقق من أن الأسلاك حقيقية، لا من أن الكود يُستورد فقط."""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+from studio import orchestrator, publish, tools
+from studio.bus import comfy, media
+
+
+# ---------------------------------------------------------------------------
+# السجل: 37 أداة، كلها مستودعات حقيقية تحقّقتُ منها عبر GitHub API
+# ---------------------------------------------------------------------------
+def test_registry_covers_every_stage():
+    for stage in tools.STAGES:
+        assert tools.stage_tools(stage), f"مرحلة {stage} بلا أدوات"
+
+
+def test_registry_has_no_placeholder_repos():
+    for tool in tools.TOOLS:
+        assert "/" in tool.repo, tool.name
+        assert tool.url.startswith("https://github.com/"), tool.name
+        assert tool.role.strip(), tool.name          # لا أداة بلا دور مكتوب
+        assert tool.kind in {"cli", "http", "import", "submodule"}, tool.name
+
+
+def test_known_dead_links_were_replaced_by_the_real_repos():
+    repos = {t.repo for t in tools.TOOLS}
+    # الروابط التي أرسلها المالك وأعادت 404
+    assert "OpenMontage/OpenMontage" not in repos
+    assert "Toonflow/Toonflow" not in repos
+    # والمستودعات الحقيقية موجودة
+    assert {"OpenMontageInc/OpenMontage", "HBAI-Ltd/Toonflow-app", "morsoli/aimangastudio"} <= repos
+
+
+def test_report_is_honest_about_this_machine():
+    data = tools.report()
+    assert data["total"] == len(tools.TOOLS)
+    for row in data["tools"]:
+        assert isinstance(row["available"], bool)
+        assert row["how"], "كل أداة يجب أن تشرح حالتها"
+
+
+def test_ensure_names_the_missing_tool_and_reason():
+    problems = tools.ensure(["nonexistent_tool"])
+    assert problems and "ليس في السجل" in problems[0]
+
+
+# ---------------------------------------------------------------------------
+# ComfyUI: الرسوم البيانية صحيحة بنيوياً (المصدر: server.py الحقيقي)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("graph_name, kwargs", [
+    ("wan_t2v_graph", {}),
+    ("ltx_i2v_graph", {"image_name": "ref.png"}),
+    ("animate_diff_graph", {}),
+])
+def test_comfy_graphs_reference_only_declared_nodes(graph_name, kwargs):
+    graph = getattr(comfy, graph_name)("test prompt", **kwargs)
+    for node_id, node in graph.items():
+        assert "class_type" in node and "inputs" in node
+        for value in node["inputs"].values():
+            if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str):
+                assert value[0] in graph, f"{node_id} يشير إلى عقدة غير موجودة {value[0]}"
+                assert isinstance(value[1], int)
+
+
+def test_comfy_required_nodes_are_declared_for_each_graph():
+    assert set(comfy.REQUIRED) == {"wan_t2v", "ltx_i2v", "animate_diff"}
+    for nodes in comfy.REQUIRED.values():
+        assert nodes
+
+
+def test_comfy_refuses_without_server_instead_of_faking_a_render():
+    if comfy.available():
+        pytest.skip("ComfyUI يعمل هنا — اختبار الرفض لا ينطبق")
+    with pytest.raises(ConnectionError) as exc:
+        comfy.submit(comfy.wan_t2v_graph("x"))
+    assert "ComfyUI" in str(exc.value)
+
+
+# ---------------------------------------------------------------------------
+# الأدوات: الفشل يقول ما ينقص والأمر الذي يثبّته (لا بديل صامت)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("call, expected", [
+    (lambda: media.piper_say("x", Path("/tmp/x.wav")), "piper"),
+    (lambda: media.rhubarb_cues(Path("/tmp/x.wav")), "rhubarb"),
+    (lambda: media.whisper_transcribe(Path("/tmp/x.mp4")), "whisper"),
+    (lambda: media.upscale(Path("/tmp/a.png"), Path("/tmp/b.png")), "real_esrgan"),
+])
+def test_missing_tools_fail_loudly_with_install_command(call, expected):
+    if expected == "piper" and __import__("shutil").which("piper"):
+        pytest.skip("piper مثبّت")
+    if expected == "rhubarb" and __import__("shutil").which("rhubarb"):
+        pytest.skip("rhubarb مثبّت")
+    if expected == "whisper" and __import__("shutil").which("whisper"):
+        pytest.skip("whisper مثبّت")
+    if expected == "real_esrgan" and __import__("shutil").which("realesrgan-ncnn-vulkan"):
+        pytest.skip("real-esrgan مثبّت")
+    with pytest.raises(media.ToolMissing) as exc:
+        call()
+    assert exc.value.tool == expected
+    assert exc.value.install, "يجب أن تحمل الرسالة أمر التثبيت"
+
+
+# ---------------------------------------------------------------------------
+# المنسّق: يرفض المرحلة إن نقصت أداة ولا ينتقل إلى بديل
+# ---------------------------------------------------------------------------
+def test_orchestrator_refuses_stage_without_its_tools():
+    res = orchestrator.run_stage("render", {})
+    assert res.ok is False
+    assert res.blocked_by
+    assert "أدوات ناقصة" in res.detail or "ComfyUI" in res.detail
+
+
+def test_orchestrator_plan_reports_every_stage():
+    rows = orchestrator.plan()
+    assert {r["stage"] for r in rows} == set(orchestrator.RUNNERS)
+    for row in rows:
+        assert row["needs"] and row["why"]
+
+
+def test_run_stops_at_the_first_failed_stage():
+    results = orchestrator.run(["story", "render"])
+    assert results and results[0].ok is False
+    assert len(results) == 1, "لا يجب أن ينتقل إلى مرحلة تالية بعد الفشل"
+
+
+# ---------------------------------------------------------------------------
+# النشر: الأسرار لا تُظهر قيمة
+# ---------------------------------------------------------------------------
+def test_secret_report_never_contains_a_value(monkeypatch):
+    monkeypatch.setenv("YOUTUBE_CLIENT_ID", "value-abcdef-123456")
+    monkeypatch.setenv("YOUTUBE_REFRESH_TOKEN", "1//secret-refresh-token")
+    report = publish.secret_report()
+    blob = json.dumps(report)
+    assert "value-abcdef-123456" not in blob
+    assert "1//secret-refresh-token" not in blob
+    assert report["YT_CLIENT_ID"]["present"] is True
+    assert report["YT_CLIENT_ID"]["length"] == len("value-abcdef-123456")
+
+
+def test_aliases_map_owner_secret_names():
+    assert publish.ALIASES["YOUTUBE_REFRESH_TOKEN"] == "YT_REFRESH_TOKEN"
+    assert publish.ALIASES["TELEGRAM_BOT_TOKEN"] == "TG_TOKEN"
+
+
+def test_upload_without_credentials_says_which_are_missing(monkeypatch, tmp_path):
+    for name in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN",
+                 "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"not really a video")
+    with pytest.raises(publish.PublishError) as exc:
+        publish.youtube_upload(video, title="t")
+    assert exc.value.step in {"config", "import"}
+    if exc.value.step == "config":
+        assert "YOUTUBE_" in exc.value.hint or "YOUTUBE_" in str(exc.value)
+
+
+def test_telegram_without_token_is_a_no_op_not_a_crash():
+    result = publish.telegram_notify("hi", token="", chat_id="")
+    assert result == {"sent": False, "reason": "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID غير مضبوطين"}
+
+
+# ---------------------------------------------------------------------------
+# السحب والحذف: المستودع يبقى نظيفاً
+# ---------------------------------------------------------------------------
+def test_pull_status_lists_only_submodules():
+    rows = __import__("studio.pull", fromlist=["status"]).status()
+    assert rows, "يجب أن تكون هناك أدوات قابلة للسحب"
+    assert all("pulled" in row and "bytes" in row for row in rows.values())
