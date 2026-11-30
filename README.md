@@ -89,7 +89,27 @@ python -m studio.pull --status
 `YT_CLIENT_ID` · `YT_CLIENT_SECRET` · `YT_REFRESH_TOKEN`.
 تُطبع **أسماؤها وأطوالها فقط**، مع تحذير إن كان فيها مسافة أو سطر جديد.
 
-## 6. ما يلزم لكل مرحلة
+## 6. حالة المصادقة — نتيجة تشغيل حقيقي (وليس تقديراً)
+
+| الخدمة | النتيجة | التفسير |
+|---|---|---|
+| **YouTube** | ✅ `التوكن صالح — الرفع سيعمل` | بعد محاولة التجديد بلا نطاقات ثم بالنطاق الصريح |
+| **Kaggle** | ✖ `introspect_inactive` | Kaggle نفسه (عبر `IntrospectToken`) يقول إن `KAGGLE_API_TOKEN` **غير نشط**: منتهٍ أو مُلغى |
+
+`KGAT_` بطول 37 حرفاً هو الشكل الصحيح — المشكلة ليست الشكل بل صلاحية التوكن.
+الحل: kaggle.com/settings/api → **Generate New Token** → ضع القيمة في
+`KAGGLE_API_TOKEN` (الاسم كما هو، بلا مسافات).
+
+### ما كان يفشل ولماذا (سجل الأسباب الحقيقية)
+
+| العرض | السبب الحقيقي | الإصلاح |
+|---|---|---|
+| `Kaggle auth: kaggle غير مثبّتة` | `kaggle` تسقط استيرادها لأنها تستورد `six` بلا إعلانه | تثبيت `six` + فحص استيراد صريح |
+| `kaggle رفض التوكن وأنهى العملية (code=1)` | `KaggleApi.authenticate` يطبع مساعدة ثم `sys.exit` بلا سبب HTTP | `IntrospectToken` مباشرة عبر kagglesdk |
+| `ModuleNotFoundError: introspect_token_request` | المسار يختلف بين إصدارات kagglesdk | اكتشاف المسار (`oauth_service`) |
+| `invalid_scope` في يوتيوب | التوكن لم يُوافق على نطاق `youtube.upload` | محاولة بلا نطاقات، ثم النطاق الصريح + `studio.oauth` |
+
+## 7. ما يلزم لكل مرحلة
 
 | المرحلة | المطلوب |
 |---|---|
@@ -99,7 +119,7 @@ python -m studio.pull --status
 | edit | ffmpeg (يثبّته الـworkflow) |
 | publish | أسرار OAuth صالحة + فيديو يبلغ العتبة |
 
-## 7. حدود صريحة
+## 8. حدود صريحة
 
 - **لا 14B على T4.** اختبار `test_no_14b_model_in_any_graph` يمنع إدخاله بالخطأ.
   Wan2.1/2.2-**1.3B** أو LTX-2B على T4؛ 14B وHunyuanVideo-13B تحتاج A100/H100.
@@ -110,7 +130,7 @@ python -m studio.pull --status
 - ComfyUI GPL-3.0 · OpenMontage AGPL-3.0 · text-generation-webui AGPL-3.0.
 - نسخة مرجعية للقطات لأغراض التحليل الفني فقط، لا تُنشر.
 
-## 8. الاختبارات
+## 9. الاختبارات
 
 ```bash
 .venv/bin/python -m pytest tests/ -q     # 36 اختباراً
