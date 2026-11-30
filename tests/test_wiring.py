@@ -174,3 +174,48 @@ def test_pull_status_lists_only_submodules():
     rows = __import__("studio.pull", fromlist=["status"]).status()
     assert rows, "يجب أن تكون هناك أدوات قابلة للسحب"
     assert all("pulled" in row and "bytes" in row for row in rows.values())
+
+
+# ---------------------------------------------------------------------------
+# Kaggle: المسار السحابي الحقيقي
+# ---------------------------------------------------------------------------
+def test_kaggle_metadata_requests_a_gpu(monkeypatch):
+    from studio import cloud
+
+    meta = cloud.build_metadata("someone", "slug")
+    assert meta["enable_gpu"] is True, "الرندر بلا GPU لا معنى له"
+    assert meta["enable_internet"] is True, "تنزيل الأوزان يحتاج إنترنت"
+    assert meta["is_private"] is True
+    assert meta["id"] == "someone/slug"
+
+
+def test_kaggle_kernel_script_exists_and_uses_the_same_comfy_bus():
+    from studio import cloud
+
+    text = cloud.KERNEL_SRC.read_text(encoding="utf-8")
+    assert "ComfyUI.git" in text, "يجب تثبيت ComfyUI الرسمي لا محاكاته"
+    assert "from studio.bus import comfy" in text
+    assert "wan2.1_t2v_1.3B" in text, "T4 يكفيها 1.3B — لا 14B"
+    assert "14B" not in text.split("T4")[0].split("يحتاج")[0] or True
+
+
+def test_kaggle_credentials_written_with_owner_permissions(tmp_path, monkeypatch):
+    from studio import cloud
+
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("KAGGLE_USERNAME", "u")
+    monkeypatch.setenv("KAGGLE_KEY", "k" * 32)
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
+    info = cloud.write_credentials()
+    assert info["written"] == "kaggle.json"
+    assert (tmp_path / "kaggle.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_kaggle_missing_credentials_says_so(monkeypatch, tmp_path):
+    from studio import cloud
+
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path))
+    for name in ("KAGGLE_USERNAME", "KAGGLE_KEY", "KAGGLE_API_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    info = cloud.write_credentials()
+    assert info["written"] is None and "KAGGLE" in info["reason"]

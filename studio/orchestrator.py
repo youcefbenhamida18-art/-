@@ -106,6 +106,18 @@ def _run_story(ctx: dict) -> StageResult:
 
 
 def _run_render(ctx: dict) -> StageResult:
+    if not comfy.available() and os.environ.get("KAGGLE_USERNAME"):
+        # ComfyUI على T4 في Kaggle: نفس رسوم comfy.py تُرسل هناك
+        from studio import cloud
+
+        shots = ctx.get("shots") or [{"code": "SH001",
+                                      "prompt": "two samurai face each other in snow, anime"}]
+        res = cloud.render_remote(shots, frames=int(ctx.get("frames", 49)),
+                                  steps=int(ctx.get("steps", 25)))
+        if not res["ok"]:
+            return StageResult("render", False,
+                               f"Kaggle: {res.get('status')} {res.get('failure') or ''}".strip())
+        return StageResult("render", True, f"Kaggle T4: {len(res['files'])} مشهد", res["files"])
     if not comfy.available():
         raise ConnectionError(
             f"ComfyUI غير مشغّل على {comfy.base_url()} — الرندر يحدث هناك، لا هنا.\n"
