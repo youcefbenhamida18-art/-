@@ -21,6 +21,9 @@ SECRETS = (
 )
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
           "https://www.googleapis.com/auth/youtube"]
+# النطاق الأدنى الكافي للرفع. إن كان التوكن صادراً بنطاق آخر تماماً (مثلاً
+# drive.file) فالتجديد بنطاقنا يفشل بـinvalid_scope.
+SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 
 
 class PublishError(RuntimeError):
@@ -61,15 +64,33 @@ def credentials():
     cid = os.environ["YT_CLIENT_ID"].strip()
     secret = os.environ["YT_CLIENT_SECRET"].strip()
     refresh = os.environ["YT_REFRESH_TOKEN"].strip()
-    creds = Credentials(token=None, refresh_token=refresh, client_id=cid, client_secret=secret,
-                        token_uri="https://oauth2.googleapis.com/token", scopes=SCOPES)
-    try:
-        creds.refresh(Request())
-    except Exception as exc:  # noqa: BLE001
-        # نص google-auth يحتوي سبب Google الأصلي؛ ننقّيه من الأسرار ونعرضه كاملاً
-        text = redact(_oauth_detail(exc), secret, refresh)
-        raise PublishError(text, step="token_refresh", hint=auth_hint(text)) from None
-    return creds
+    # محاولة 1: بلا نطاقات. Google يعيد النطاقات الممنوحة فعلاً للتوكن،
+    # وبذلك لا يُرفض التوكن بسبب نطاق لم يُوافق عليه أصلاً.
+    last: Exception | None = None
+    for scopes in (None, [SCOPE]):
+        creds = Credentials(token=None, refresh_token=refresh, client_id=cid,
+                            client_secret=secret,
+                            token_uri="https://oauth2.googleapis.com/token", scopes=scopes)
+        try:
+            creds.refresh(Request())
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            text = _oauth_detail(exc)
+            if "invalid_scope" in text.lower() and scopes is None:
+                continue          # نعيد المحاولة بالنطاق الصريح
+            raise PublishError(redact(text, secret, refresh), step="token_refresh",
+                               hint=auth_hint(text)) from None
+        granted = creds.scopes or []
+        if granted and not any("youtube" in sc for sc in granted):
+            raise PublishError(
+                "التوكن صالح لكنه بلا نطاق يوتيوب — الممنوح: " + ", ".join(granted),
+                step="scope",
+                hint=("التوكن لم يُمنح youtube.upload. أعد توليده بصلاحية الرفع: "
+                      "python -m studio.oauth --auth  ثم حدّث YT_REFRESH_TOKEN."))
+        return creds
+    text = _oauth_detail(last) if last else "فشل غير معروف"
+    raise PublishError(redact(text, secret, refresh), step="token_refresh",
+                       hint=auth_hint(text))
 
 
 def _oauth_detail(exc: Exception) -> str:
@@ -101,6 +122,10 @@ def auth_hint(text: str) -> str:
         return "YT_CLIENT_ID أو YT_CLIENT_SECRET لا يطابقان العميل الذي صدر منه التوكن."
     if "unauthorized_client" in low:
         return "نوع العميل غير مؤهل — أنشئه كـ Desktop app وفعّل YouTube Data API v3."
+    if "invalid_scope" in low:
+        return ("التوكن لم يُوافق على نطاق youtube.upload (invalid_scope). أعد توليده "
+                "بأمر: python -m studio.oauth --auth — سيطلب نطاق الرفع تحديداً، "
+                "ثم استبدل YT_REFRESH_TOKEN.")
     if "invalid_request" in low:
         return "طلب التوكن ناقص — تحقق من عدم وجود مسافات أو أسطر جديدة في الأسرار."
     return ("سبب Google لم يُصنَّف. تحقق من أن YT_CLIENT_ID وYT_CLIENT_SECRET "
