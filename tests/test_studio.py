@@ -576,3 +576,18 @@ def test_graph_is_validated_against_server_object_info():
     fixed, notes = comfy.repair(bad, info)
     assert fixed["1"]["inputs"]["unet_name"] == "a.safetensors"
     assert len(notes) == 2
+
+
+# ── الطابور: توقّف كان يعني 5 ساعات انتظار أعمى ──────────────────────────
+def test_cloud_cancels_stale_kernel_before_pushing():
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert "def clear_stale" in src
+    assert "kernels_cancel" in src
+    assert "QUEUE_HINT" in src, "الطابور يحتاج تفسيراً مكتوباً لا صبراً أعمى"
+    assert src.index("clear_stale(slug)") < src.index("pushed = push(slug)")
+
+
+def test_wait_gives_up_on_queue_with_reason():
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert "queue_timeout" in src
+    assert '"queued_timeout"' in src

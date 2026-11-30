@@ -226,23 +226,77 @@ def push(slug: str = SLUG) -> dict:
     return {"pushed": f"{username}/{slug}", "gpu": True, "auth": info["method"]}
 
 
-def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45) -> dict:
+QUEUE_HINT = (
+    "النواة في طابور Kaggle ولم تبدأ. السبب المعتاد: نواة أخرى تحجز جلسة T4×2 — "
+    "Kaggle يمنح جلسة GPU واحدة لكل مستخدم. أوقف أي نواة نشِطة من Kaggle → "
+    "Your Work → النواة → ⋯ → Stop، ثم أعد التشغيل.")
+
+
+def clear_stale(slug: str = SLUG) -> dict:
+    """يلغي نواة قديمة عالقة قبل الدفع.
+
+    بدونها: 5 ساعات انتظار في الطابور ثم فشل، وقد فعلاً حدث.
+    """
+    ref = f"{creds_info()['username']}/{slug}"
+    try:
+        status = api().kernels_status(ref)
+    except BaseException as exc:  # noqa: BLE001
+        return {"known": False, "note": f"{type(exc).__name__}: {exc}"[:120]}
+    state = str(getattr(status, "status", status)).lower()
+    if state in ("running", "queued", "queuedkernelworker", "queued_kernel_worker",
+                 "queued_but_cancel_requested"):
+        try:
+            api().kernels_cancel(ref)
+            print(f"  ⌫ أُلغيت نواة سابقة كانت «{state}» — كانت ستأخذ مكان الجلسة",
+                  flush=True)
+            return {"known": True, "previous": state, "cancelled": True}
+        except BaseException as exc:  # noqa: BLE001
+            return {"known": True, "previous": state, "cancelled": False,
+                    "note": f"{type(exc).__name__}: {exc}"[:120]}
+    return {"known": True, "previous": state, "cancelled": False}
+
+
+def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45,
+         queue_timeout: float = 20 * 60) -> dict:
+    """ينتظر النواة. إن ظلّت في الطابور مدة queue_timeout يُفشل صراحة بشرح السبب.
+
+    الانتظار الصامت كان يعني خمس ساعات ثم فشل بلا سبب مفهوم.
+    """
     obj = api()
     username = creds_info()["username"]
     ref = f"{username}/{slug}"
-    end = time.time() + timeout
+    start = time.time()
+    end = start + timeout
     last = None
+    queued_since = None
     while time.time() < end:
-        status = obj.kernels_status(ref)
-        state = str(getattr(status, "status", status)).lower()
+        try:
+            status = obj.kernels_status(ref)
+            state = str(getattr(status, "status", status)).lower()
+        except BaseException as exc:  # noqa: BLE001
+            print(f"  · تعذّر قراءة الحالة ({type(exc).__name__}) — نعيد المحاولة",
+                  flush=True)
+            time.sleep(poll)
+            continue
+        elapsed = int(time.time() - start)
         if state != last:
-            print(f"  · Kaggle: {state}", flush=True)
+            print(f"  · Kaggle: {state} (بعد {elapsed}s)", flush=True)
             last = state
+        else:
+            print(f"  · {state} … {elapsed}s", flush=True)
         if state in ("complete", "error", "cancelacknowledged", "cancel_acknowledged"):
-            return {"status": state, "ok": state == "complete",
+            return {"status": state, "ok": state == "complete", "seconds": elapsed,
                     "failure": getattr(status, "failure_message", None)}
+        if "queue" in state:
+            queued_since = queued_since or time.time()
+            if time.time() - queued_since > queue_timeout:
+                return {"status": "queued_timeout", "ok": False, "seconds": elapsed,
+                        "hint": QUEUE_HINT,
+                        "queue_minutes": int((time.time() - queued_since) / 60)}
+        else:
+            queued_since = None
         time.sleep(poll)
-    return {"status": "timeout", "ok": False}
+    return {"status": "timeout", "ok": False, "seconds": int(time.time() - start)}
 
 
 def fetch(slug: str = SLUG, dest: Path | None = None) -> Path:
@@ -290,9 +344,14 @@ def trace(slug: str = SLUG) -> dict:
 
 def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
     """دفع → انتظار → سحب. تُستدعى من مرحلة render في المنسّق."""
+    cleared = clear_stale(slug)
+    if cleared.get("cancelled"):
+        time.sleep(30)  # Kaggle يحتاج لحظة ليحرّر الجلسة
     pushed = push(slug)
     print(f"  ↑ {pushed['pushed']} (T4 مفعّل)", flush=True)
     state = wait(slug)
+    if state.get("hint"):
+        print(f"\n⚠ {state['hint']}", flush=True)
     if not state["ok"]:
         logs = kernel_logs(slug)
         tr = trace(slug)
@@ -333,6 +392,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if result.get("ok") else 3
     if "--verify" in argv:
         print(json.dumps(verify_settings(), ensure_ascii=False, indent=2, default=str))
+        return 0
+    if "--status" in argv:
+        ref = f"{creds_info()['username']}/{SLUG}"
+        try:
+            status = api().kernels_status(ref)
+        except BaseException as exc:  # noqa: BLE001
+            print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}[:300],
+                             ensure_ascii=False))
+            return 3
+        state = str(getattr(status, "status", status)).lower()
+        print(json.dumps({"slug": ref, "status": state,
+                          "failure": getattr(status, "failure_message", None),
+                          "hint": QUEUE_HINT if "queue" in state else None},
+                         ensure_ascii=False, indent=2, default=str))
+        return 0
+    if "--cancel" in argv:
+        try:
+            api().kernels_cancel(f"{creds_info()['username']}/{SLUG}")
+            print(json.dumps({"cancelled": True}, ensure_ascii=False))
+        except BaseException as exc:  # noqa: BLE001
+            print(json.dumps({"cancelled": False, "error": str(exc)[:200]},
+                             ensure_ascii=False))
         return 0
     if "--push" in argv:
         print(json.dumps(push(), ensure_ascii=False, indent=2))
