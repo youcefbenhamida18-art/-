@@ -4,3 +4,8 @@ __pycache__/
 data/
 tools/*
 !tools/.gitkeep
+reference/source/*
+!reference/source/اقرأني.md
+reference/frames/
+reference/faces/
+reference/_motion/
