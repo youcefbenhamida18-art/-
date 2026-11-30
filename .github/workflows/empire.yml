@@ -83,7 +83,7 @@ jobs:
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-        run: python /tmp/kag_probe.py || true
+        run: python tools/kaggle_probe.py
 
       - name: فحص يوتيوب
         env:
