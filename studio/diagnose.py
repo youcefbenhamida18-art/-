@@ -40,6 +40,12 @@ def annotate(data: dict) -> None:
 
     kag = data["kaggle"]
     shape = kag.get("shape") or {}
+    if not shape:
+        try:
+            from studio import cloud
+            shape = cloud.token_shape()
+        except Exception:  # noqa: BLE001
+            shape = {}
     if shape:
         print(f"::notice title=شكل توكن Kaggle::prefix={shape.get('prefix') or '—'} "
               f"len={shape.get('token_length')} kgat={shape.get('looks_like_kgat')} "
