@@ -2,10 +2,14 @@ __pycache__/
 *.pyc
 .venv/
 data/
-tools/*
-!tools/.gitkeep
+config.toml
+kaggle/_push/
+.pytest_cache/
 reference/source/*
 !reference/source/اقرأني.md
 reference/frames/
 reference/faces/
 reference/_motion/
+storage/
+output/
+*.log
