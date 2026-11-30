@@ -12,8 +12,27 @@ import sys
 from pathlib import Path
 
 
+def active_kernels_text() -> str:
+    """من يحتجز جلسة الـGPU؟ الحقيقة بدل التخمين."""
+    path = Path("data") / "kaggle_active.json"
+    if not path.exists():
+        return ""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return ""
+    rows = payload.get("active") or []
+    if not rows:
+        return "\n### نوى نشِطة\nلا شيء — الجلسة كانت حرّة والنواة لم تُشغَّل رغم ذلك.\n"
+    lines = ["\n### نوى نشِطة على حسابك", "| النواة | الحالة |", "|---|---|"]
+    lines += [f"| `{r.get('ref')}` | {r.get('state')} |" for r in rows]
+    lines.append("\n> Kaggle يمنح جلسة T4 واحدة. أوقف ما هو `running` من Kaggle → Stop.\n")
+    return "\n".join(lines)
+
+
 def collect(lines: int = 50) -> dict:
-    out: dict = {"log": [], "trace": [], "failure": None, "renders": []}
+    out: dict = {"log": [], "trace": [], "failure": None, "renders": [],
+                 "active": active_kernels_text()}
     log = Path("studio_run.log")
     if log.exists():
         text = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()
@@ -35,6 +54,8 @@ def collect(lines: int = 50) -> dict:
 
 def render(data: dict) -> str:
     md = ["## آخر ما جرى", ""]
+    if data.get("active"):
+        md += [data["active"]]
     if data["failure"]:
         md += ["### سبب التوقف", "```", data["failure"], "```", ""]
     if data["trace"]:
