@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -114,14 +115,10 @@ def _kernel_fetch(ctx: dict) -> StageResult:
     if not files:
         return StageResult("fetch", False,
                            f"لا ملفات وسائط في {out} — النواة ربما لم تنتهِ أو فشلت")
-    from studio import cloud  # noqa: PLC0415
-
     biggest = cloud.pick_episode(files) or max(files, key=lambda p: p.stat().st_size)
     target = DATA / "episode.mp4"
     if biggest.resolve() != target.resolve():
         try:
-            import shutil  # noqa: PLC0415
-
             shutil.copyfile(biggest, target)
             biggest = target
         except OSError:
