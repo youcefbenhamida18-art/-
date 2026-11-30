@@ -59,10 +59,11 @@ jobs:
 
       - name: حزم بايثون
         run: |
+          # kaggle مطلوب للمصادقة + دفع النواة. crewai ثقيل ولا يلزم إلا لمرحلة story.
           python -m pip install -q --upgrade pip
-          python -m pip install -q -e ".[base]" || \
-            python -m pip install -q google-api-python-client google-auth google-auth-httplib2 kaggle crewai pillow numpy
-          python -m pip install -q pillow numpy
+          python -m pip install -q "google-api-python-client>=2.100" google-auth \
+            "google-auth-httplib2>=0.1" "kaggle>=1.6" pillow numpy || echo "::error::فشل تثبيت الحزم"
+          python -c "import kaggle, googleapiclient, PIL, numpy; print('imports ok')"
 
       - name: حالة الأدوات الحقيقية
         run: python -m studio.tools

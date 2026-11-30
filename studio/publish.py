@@ -66,9 +66,26 @@ def credentials():
     try:
         creds.refresh(Request())
     except Exception as exc:  # noqa: BLE001
-        text = redact(str(exc), secret, refresh)
+        # نص google-auth يحتوي سبب Google الأصلي؛ ننقّيه من الأسرار ونعرضه كاملاً
+        text = redact(_oauth_detail(exc), secret, refresh)
         raise PublishError(text, step="token_refresh", hint=auth_hint(text)) from None
     return creds
+
+
+def _oauth_detail(exc: Exception) -> str:
+    """يستخرج سبب Google الفعلي (error/error_description) من نص google-auth."""
+    text = str(exc)
+    for marker in ("{", "{"):
+        idx = text.find(marker)
+        if idx >= 0:
+            try:
+                payload = json.loads(text[idx:text.rfind("}") + 1])
+                code = payload.get("error", "")
+                desc = payload.get("error_description", "")
+                return f"{code}: {desc}".strip(": ")
+            except Exception:  # noqa: BLE001
+                break
+    return text[:600]
 
 
 def auth_hint(text: str) -> str:
@@ -86,7 +103,8 @@ def auth_hint(text: str) -> str:
         return "نوع العميل غير مؤهل — أنشئه كـ Desktop app وفعّل YouTube Data API v3."
     if "invalid_request" in low:
         return "طلب التوكن ناقص — تحقق من عدم وجود مسافات أو أسطر جديدة في الأسرار."
-    return "تحقق من أن الثلاثة من نفس العميل، وأن شاشة الموافقة منشورة (Production)."
+    return ("سبب Google لم يُصنَّف. تحقق من أن YT_CLIENT_ID وYT_CLIENT_SECRET "
+            "وYT_REFRESH_TOKEN من نفس عميل OAuth، وأن شاشة الموافقة منشورة (Production).")
 
 
 def redact(text: str, *secrets: str) -> str:
