@@ -53,6 +53,24 @@ def api():
     return obj
 
 
+def token_shape() -> dict:
+    """شكل التوكن: Kaggle يقبل KGAT (توكن جديد) أو kaggle.json بزوج user/key."""
+    token = (os.environ.get("KAGGLE_API_TOKEN") or "").strip()
+    user = (os.environ.get("KAGGLE_USERNAME") or "").strip()
+    return {
+        "username_present": bool(user),
+        "username_length": len(user),
+        "token_present": bool(token),
+        "token_length": len(token),
+        "prefix": token[:4] if token else "",
+        "looks_like_kgat": token.startswith("KGAT_"),
+        "has_dot": "." in token,
+        "note": ("توكن KGAT_ يحتاج kaggle>=1.7 (كودنا يقرأه من ~/.kaggle/access_token)"
+                 if token.startswith("KGAT_") else
+                 "توكن كلاسيكي: يُقبل كـpassword مع KAGGLE_USERNAME"),
+    }
+
+
 def check_auth() -> dict:
     """مصادقة Kaggle الحقيقية: كتابة التوكن ثم api.authenticate() ثم قائمة نوايّ."""
     info = write_credentials()
@@ -154,8 +172,12 @@ def main(argv: list[str] | None = None) -> int:
     if "--credentials" in argv:
         print(json.dumps(write_credentials(), ensure_ascii=False, indent=2))
         return 0
+    if "--shape" in argv:
+        print(json.dumps(token_shape(), ensure_ascii=False, indent=2))
+        return 0
     if "--check" in argv:
         result = check_auth()
+        result["shape"] = token_shape()
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result.get("ok") else 3
     if "--push" in argv:

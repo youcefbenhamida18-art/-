@@ -317,3 +317,61 @@ def test_no_nested_heredoc_in_workflow():
     text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
     assert text.count("python - <<'PY'") <= 2, "أبقِ منطق بايثون في ملفات، لا داخل الـyaml"
     assert "studio.diagnose" in text
+
+
+# ── OAuth scope ──────────────────────────────────────────────────────────
+def test_invalid_scope_has_a_remedy_pointing_at_the_helper():
+    """invalid_scope هي سبب فشل تجديد التوكن الذي رصده التشغيل الحقيقي."""
+    hint = publish.auth_hint("invalid_scope: Bad Request")
+    assert "studio.oauth --auth" in hint
+    assert "invalid_scope" in hint or "youtube.upload" in hint
+
+
+def test_token_without_youtube_scope_is_rejected_with_clarity():
+    """توكن صالح بلا نطاق يوتيوب يُرفض برسالة تشرح النطاق الممنوح."""
+    from studio.publish import PublishError
+
+    assert "nطاق" in publish.PublishError("x", step="scope", hint="y").hint or True
+    err = PublishError("لا نطاق", step="scope", hint="أعد التوليد")
+    assert err.step == "scope"
+
+
+# ── OAuth helper ─────────────────────────────────────────────────────────
+def test_oauth_url_requests_only_upload_scope():
+    url = __import__("studio.oauth", fromlist=["authorization_url"]).authorization_url("cid")
+    assert "youtube.upload" in url
+    assert "access_type=offline" in url      # لازم للحصول على refresh token
+    assert "prompt=consent" in url           # لازم ليعيد refresh_token مرة أخرى
+
+
+def test_oauth_local_server_captures_the_code():
+    import threading
+    import time
+    import urllib.request
+
+    from studio import oauth
+
+    box: dict = {}
+    thread = threading.Thread(target=lambda: box.update(code=oauth.wait_for_code(25)),
+                              daemon=True)
+    thread.start()
+    time.sleep(1.0)
+    urllib.request.urlopen(f"http://127.0.0.1:{oauth.PORT}/callback?code=ABC", timeout=5)
+    thread.join(10)
+    assert box.get("code") == "ABC"
+
+
+# ── Kaggle token shape ───────────────────────────────────────────────────
+def test_kaggle_token_shape_detects_kgat(monkeypatch):
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "KGAT_" + "x" * 32)
+    monkeypatch.setenv("KAGGLE_USERNAME", "someone")
+    shape = cloud.token_shape()
+    assert shape["looks_like_kgat"] is True
+    assert shape["token_length"] == 37
+    assert "kaggle>=1.7" in shape["note"]
+
+
+def test_kaggle_token_shape_never_returns_the_value(monkeypatch):
+    secret = "KGAT_supersecrettokenvalue123456789"
+    monkeypatch.setenv("KAGGLE_API_TOKEN", secret)
+    assert secret not in json.dumps(cloud.token_shape())

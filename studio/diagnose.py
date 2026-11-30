@@ -39,10 +39,18 @@ def annotate(data: dict) -> None:
             print(f"::warning title=مسافة في سر::{name}: {row['warning']}")
 
     kag = data["kaggle"]
+    shape = kag.get("shape") or {}
+    if shape:
+        print(f"::notice title=شكل توكن Kaggle::prefix={shape.get('prefix') or '—'} "
+              f"len={shape.get('token_length')} kgat={shape.get('looks_like_kgat')} "
+              f"user_len={shape.get('username_length')}")
     if kag.get("ok"):
         print(f"::notice title=Kaggle::✅ مصادقة ناجحة — {kag.get('kernels_found')} نواة")
     else:
         print(f"::error title=Kaggle::{kag.get('step')}: {str(kag.get('error'))[:500]}")
+        if shape.get("looks_like_kgat"):
+            print("::error title=Kaggle العلاج::التوكن من نوع KGAT_ ويحتاج kaggle>=1.7 "
+                  "وقراءة ~/.kaggle/access_token. تحقق أن KAGGLE_USERNAME يطابق صاحب التوكن.")
 
     yt = data["youtube"]
     if yt.get("token") == "ok":
