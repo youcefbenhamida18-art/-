@@ -109,6 +109,33 @@ jobs:
                   print(f"::warning title=سر فيه مسافة::{k} — {v['warning']}")
           PY
 
+      - name: مصادقة حقيقية (Kaggle + YouTube)
+        continue-on-error: true
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          python - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json
+          from studio import cloud, publish
+
+          kag = cloud.check_auth()
+          yt = publish.diagnose()
+          print("## نتيجة المصادقة\n")
+          print(f"**Kaggle**: {kag.get('step')} — {'✅' if kag.get('ok') else '✖'}")
+          if kag.get("error"):
+              print(f"\n```\n{kag['error']}\n```")
+          print(f"\n**YouTube**: {yt.get('token')} (step={yt.get('step')})")
+          if yt.get("hint"):
+              print(f"\n> {yt['hint']}")
+          print(f"\n::notice title=Kaggle::{kag.get('step')} ok={kag.get('ok')}")
+          print(f"::notice title=YouTube::{yt.get('token')} step={yt.get('step')}")
+          PY
+        # النتيجة تُرفع كتعليق أدناه
+
       - name: تنفيذ المرحلة
         if: ${{ inputs.stage != 'plan' }}
         env:
