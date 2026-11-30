@@ -98,6 +98,21 @@ jobs:
             python -m studio.orchestrator --stage "${{ inputs.stage }}" 2>&1 | tee studio_run.log
           fi
 
+      - name: أظهر سبب التوقف في صفحة التشغيل
+        # سجلّات Actions لا تُقرأ دائماً؛ فنرفع الخلاصة كتعليق مرئي على التشغيل
+        if: ${{ failure() }}
+        run: |
+          python - <<'PY'
+          import pathlib
+          log = pathlib.Path("studio_run.log")
+          if log.exists():
+              lines = [l.strip() for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+              tail = " | ".join(lines[-6:])
+              print(f"::error title=توقف الخط::{tail[:900]}")
+          else:
+              print("::error title=توقف الخط::لم يُكتب سجل — راجع خطوة التنفيذ")
+          PY
+
       - name: هل الأسرار تمرّ فعلاً؟ (أسماء وطول فقط)
         if: ${{ always() }}
         env:
