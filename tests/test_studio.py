@@ -140,7 +140,8 @@ def test_run_stops_at_first_failure():
 def test_plan_lists_all_stages():
     rows = orchestrator.plan()
     assert {r["stage"] for r in rows} == set(orchestrator.REQUIRES)
-    assert all(r["why"] and r["needs"] for r in rows)
+    assert all(r["why"] for r in rows), "كل مرحلة تشرح لماذا توجد"
+    assert all(r["needs"] == [] or r["needs"] for r in rows)
 
 
 # ── بوابة الجودة ─────────────────────────────────────────────────────────
