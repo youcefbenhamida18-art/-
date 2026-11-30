@@ -163,7 +163,9 @@ def main(argv: list[str] | None = None) -> int:
         result = publish.check()
         print(json.dumps(result, ensure_ascii=False, indent=2))
         if not result.get("ok"):
-            print("::error title=يوتيوب::" + str(result.get("error"))[:500])
+            # إلى stderr: كتابة это في stdout كانت تُفسد ملف JSON ويبدو الفحص غامضاً
+            print("::error title=يوتيوب::" + str(result.get("error"))[:500],
+                  file=sys.stderr)
             return 3
     if args.plan:
         print(json.dumps(plan(args.day or None, args.index), ensure_ascii=False, indent=2))
@@ -177,13 +179,14 @@ def main(argv: list[str] | None = None) -> int:
         state = wait(args.slug)
         print(json.dumps(state, ensure_ascii=False, indent=2, default=str))
         if not state.get("ok"):
-            print("::error title=Kaggle::" + str(state.get("status"))[:300])
+            print("::error title=Kaggle::" + str(state.get("status"))[:300],
+                  file=sys.stderr)
             return 3
     if args.fetch:
         files = fetch(args.slug)
         print(json.dumps(files, ensure_ascii=False, indent=2))
         if not files:
-            print("::error title=لا فيديو::النواة انتهت بلا mp4")
+            print("::error title=لا فيديو::النواة انتهت بلا mp4", file=sys.stderr)
             return 3
     return 0
 
