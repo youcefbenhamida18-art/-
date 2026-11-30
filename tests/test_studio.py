@@ -431,3 +431,26 @@ def test_render_reports_both_paths_when_none_is_ready(monkeypatch):
     problems = orchestrator.blocked_by(["comfyui|kaggle"])
     assert any(p.startswith("محلياً") for p in problems)
     assert any(p.startswith("سحابياً") for p in problems)
+
+
+def test_kernel_traces_every_step():
+    """فشل النواة بعد 41 ثانية بلا سبب كان أسوأ عطل — التتبع يمنعه."""
+    text = cloud.KERNEL.read_text(encoding="utf-8")
+    for step in ("environment", "kernel_start", "comfy_ready", "render_start",
+                 "render_done", "kernel_failed"):
+        assert step in text, step
+    assert "kernel_trace.json" in text
+    assert "nvidia-smi" in text, "يجب إثبات وجود GPU لا افتراضه"
+
+
+def test_kernel_failure_pulls_logs_and_trace():
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert "def kernel_logs" in src and "def trace" in src
+    assert 'file_pattern="*.log"' in src
+
+
+def test_kernel_file_compiles():
+    """خطأ صياغي في النواة = 41 ثانية ثم سقوط. نتحقق قبل الدفع."""
+    import ast
+
+    ast.parse(cloud.KERNEL.read_text(encoding="utf-8"))

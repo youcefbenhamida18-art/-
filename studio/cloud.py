@@ -219,10 +219,46 @@ def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45) -> di
 
 
 def fetch(slug: str = SLUG, dest: Path | None = None) -> Path:
+    """يسحب ناتج النواة. عند الفشل يكون الناتج فارغاً — فنعتمد على السجلات."""
     dest = Path(dest or ROOT / "data" / "kaggle_out")
     dest.mkdir(parents=True, exist_ok=True)
-    api().kernels_output(f"{creds_info()['username']}/{slug}", path=str(dest), force=True)
+    try:
+        api().kernels_output(f"{creds_info()['username']}/{slug}", path=str(dest), force=True)
+    except BaseException as exc:  # noqa: BLE001
+        print(f"  ⚠ تعذّر سحب الناتج: {type(exc).__name__}: {exc}"[:300], flush=True)
     return dest
+
+
+def kernel_logs(slug: str = SLUG, *, lines: int = 40) -> str:
+    """سجلّات نواة Kaggle — الحقيقة الوحيدة عند فشل النواة.
+
+    هذا ما كان غائباً: النواة فشلت بعد 41 ثانية ولم يكن أحد يعرف السبب.
+    """
+    try:
+        api().kernels_output(f"{creds_info()['username']}/{slug}",
+                             path=str(ROOT / "data" / "kaggle_logs"),
+                             file_pattern="*.log", force=True, quiet=True)
+        logs = sorted((ROOT / "data" / "kaggle_logs").rglob("*.log"))
+        text = "\n".join(f"--- {p.name} ---\n" + p.read_text(errors="replace")[-4000:]
+                         for p in logs[-3:])
+        return text[-8000:]
+    except BaseException as exc:  # noqa: BLE001
+        return f"(تعذّر جلب السجلات: {type(exc).__name__}: {exc})"[:500]
+
+
+def trace(slug: str = SLUG) -> dict:
+    """آخر ما كتبته النواة في kernel_trace.json — يحدد الخطوة التي سقطت."""
+    out = fetch(slug)
+    path = out / "kernel_trace.json"
+    if not path.exists():
+        candidates = list(out.rglob("kernel_trace.json"))
+        path = candidates[0] if candidates else None
+    if not path or not path.exists():
+        return {"found": False, "hint": "النواة لم تكتب أي تتبع — انهارت قبل السطر الأول"}
+    try:
+        return {"found": True, "steps": json.loads(path.read_text(encoding="utf-8"))}
+    except Exception as exc:  # noqa: BLE001
+        return {"found": False, "hint": f"ملف تتبع تالف: {exc}"}
 
 
 def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
@@ -231,7 +267,18 @@ def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
     print(f"  ↑ {pushed['pushed']} (T4 مفعّل)", flush=True)
     state = wait(slug)
     if not state["ok"]:
-        return {"ok": False, **pushed, **state}
+        logs = kernel_logs(slug)
+        tr = trace(slug)
+        print("\n=== سجلّات نواة Kaggle (آخر سطور) ===", flush=True)
+        print(logs[-3000:], flush=True)
+        if tr.get("found"):
+            failed = [s for s in tr["steps"] if s["step"] in
+                      ("kernel_failed", "command_failed", "weight_download_failed",
+                       "comfy_died", "comfy_timeout")]
+            print("\n=== آخر خطوة في التتبع ===", flush=True)
+            print(json.dumps(failed[-2:] or tr["steps"][-3:], ensure_ascii=False, indent=2)[:3000],
+                  flush=True)
+        return {"ok": False, "logs": logs[-4000:], "trace": tr, **pushed, **state}
     out = fetch(slug)
     files = [p for p in out.rglob("*") if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
     manifest = out / "render_manifest.json"
