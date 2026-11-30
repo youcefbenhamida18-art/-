@@ -16,7 +16,9 @@ def run() -> dict:
 
     out: dict = {"secrets": publish.secret_report()}
     try:
-        out["kaggle"] = cloud.check_auth()
+        out["kaggle"] = cloud.introspect()          # سبب HTTP الحقيقي
+        if out["kaggle"].get("ok"):
+            out["kaggle"] = {**out["kaggle"], **cloud.check_auth()}
     except BaseException as exc:  # noqa: BLE001 — لا شيء يوقف التشخيص
         out["kaggle"] = {"ok": False, "step": "crashed",
                          "error": f"{type(exc).__name__}: {exc}"[:300]}
@@ -53,7 +55,10 @@ def annotate(data: dict) -> None:
     if kag.get("ok"):
         print(f"::notice title=Kaggle::✅ مصادقة ناجحة — {kag.get('kernels_found')} نواة")
     else:
-        print(f"::error title=Kaggle::{kag.get('step')}: {str(kag.get('error'))[:500]}")
+        detail = kag.get("error") or kag.get("detail") or ""
+        print(f"::error title=Kaggle::{kag.get('step')}: {str(detail)[:500]}")
+        if kag.get("hint"):
+            print(f"::error title=Kaggle العلاج::{kag['hint'][:500]}")
         if shape.get("looks_like_kgat"):
             print("::error title=Kaggle العلاج::التوكن من نوع KGAT_ ويحتاج kaggle>=1.7 "
                   "وقراءة ~/.kaggle/access_token. تحقق أن KAGGLE_USERNAME يطابق صاحب التوكن.")

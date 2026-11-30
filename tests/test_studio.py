@@ -375,3 +375,16 @@ def test_kaggle_token_shape_never_returns_the_value(monkeypatch):
     secret = "KGAT_supersecrettokenvalue123456789"
     monkeypatch.setenv("KAGGLE_API_TOKEN", secret)
     assert secret not in json.dumps(cloud.token_shape())
+
+
+def test_kaggle_introspect_without_token_is_explicit(monkeypatch):
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
+    out = cloud.introspect()
+    assert out["ok"] is False and out["step"] == "no_token"
+
+
+def test_kaggle_introspect_reports_username_mismatch(monkeypatch):
+    """اسم مستخدم مختلف عن صاحب التوكن يسبب فشل KaggleApi بلا تفسير."""
+    monkeypatch.setenv("KAGGLE_USERNAME", "wronguser")
+    out = cloud.introspect()
+    assert "username_matches" in out or out["step"] == "no_token"

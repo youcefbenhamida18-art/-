@@ -71,6 +71,53 @@ def token_shape() -> dict:
     }
 
 
+def introspect() -> dict:
+    """يفحص التوكن مباشرة بابتعاد عن sys.exit الذي في KaggleApi.authenticate.
+
+    KaggleApi يطبع مساعدة ثم sys.exit عند الفشل، فيضيع سبب HTTP. هنا نستدعي
+    IntrospectToken بنفسه ونعرض الحالة والسبب — هذا هو ما يحدد إن كان التوكن
+    صالحاً أم لا، بلا أي تخمين.
+    """
+    token = (os.environ.get("KAGGLE_API_TOKEN") or "").strip()
+    user = (os.environ.get("KAGGLE_USERNAME") or "").strip()
+    if not token:
+        return {"ok": False, "step": "no_token", "detail": "KAGGLE_API_TOKEN غير مرئي"}
+    write_credentials()
+    try:
+        from kagglesdk import KaggleClient  # type: ignore
+        from kagglesdk.kaggle_env import KaggleEnv  # type: ignore
+        from kagglesdk.security.types.introspect_token_request import (  # type: ignore
+            IntrospectTokenRequest,
+        )
+    except ImportError as exc:
+        return {"ok": False, "step": "import", "detail": f"{type(exc).__name__}: {exc}"}
+
+    try:
+        client = KaggleClient(env=KaggleEnv.PROD, api_token=token)
+        with client:
+            request = IntrospectTokenRequest()
+            request.token = token
+            response = client.security.oauth_client.introspect_token(request)
+    except BaseException as exc:  # noqa: BLE001
+        return {"ok": False, "step": "introspect",
+                "detail": f"{type(exc).__name__}: {exc}"[:400],
+                "hint": ("KGAT_ منتهٍ أو مُبطَل أو من حساب آخر. أعد توليده من "
+                         "kaggle.com/settings/api → Generate New Token، وتأكد أن "
+                         "KAGGLE_USERNAME هو صاحب الحساب.")}
+    active = bool(getattr(response, "active", False))
+    username = getattr(response, "username", "") or ""
+    ok = active and bool(username)
+    out = {"ok": ok, "step": "introspect_ok" if ok else "introspect_inactive",
+           "active": active, "token_username": username,
+           "username_matches": (username == user) if username else False}
+    if not ok:
+        out["hint"] = "التوكن غير نشط (منتهٍ/مُلغى) — ولّد واحداً جديداً من إعدادات Kaggle."
+    elif user and username != user:
+        out["hint"] = (f"التوكن يخص '{username}' بينما KAGGLE_USERNAME='{user}'. "
+                       "ثبّت الاسم الصحيح — كود Kaggle يستخدم اسم صاحب التوكن.")
+    return out
+
+
 def check_auth() -> dict:
     """مصادقة Kaggle الحقيقية: كتابة التوكن ثم api.authenticate() ثم قائمة نوايّ."""
     info = write_credentials()
@@ -171,6 +218,9 @@ def main(argv: list[str] | None = None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     if "--credentials" in argv:
         print(json.dumps(write_credentials(), ensure_ascii=False, indent=2))
+        return 0
+    if "--introspect" in argv:
+        print(json.dumps(introspect(), ensure_ascii=False, indent=2))
         return 0
     if "--shape" in argv:
         print(json.dumps(token_shape(), ensure_ascii=False, indent=2))
