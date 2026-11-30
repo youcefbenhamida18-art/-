@@ -412,13 +412,23 @@ def stage_edit(shots: list[Path], wav: Path | None) -> Path | None:
     clips: list[Path] = []
     for index, shot in enumerate(shots):
         target = OUT / f"clip_{index:02d}.mp4"
-        if shot.suffix == ".webp":
-            sh([ffmpeg, "-y", "-v", "error", "-i", str(shot),
-                "-vf", "fps=16,scale=trunc(iw/2)*2:trunc(ih/2)*2",
-                "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", str(target)],
-               timeout=1800)
+        if shot.suffix.lower() in (".mp4", ".mkv", ".mov"):
+            shutil.copy(shot, target)          # فيديو جاهز — لا إعادة ترميز
+        elif shot.suffix.lower() in (".webp", ".gif", ".png", ".jpg"):
+            proc = sh([ffmpeg, "-y", "-v", "error", "-i", str(shot),
+                       "-vf", "fps=16,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                       "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                       str(target)], check=False, timeout=1800)
+            if proc.returncode != 0 or not target.exists():
+                # ملف تالف من الخادم: لا نُسقط كل المشاهد بسببه
+                log("clip_skipped", file=shot.name,
+                    err=(proc.stderr or "")[-400:])
+                note("ffmpeg:skip", used=False, stage="edit",
+                     detail=f"{shot.name} غير قابل للقراءة",
+                     reason=(proc.stderr or "")[-160:])
+                continue
         else:
-            shutil.copy(shot, target)
+            continue
         clips.append(target)
     if not clips:
         return None
