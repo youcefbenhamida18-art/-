@@ -854,3 +854,11 @@ def test_publish_happens_automatically_after_render():
     assert "STUDIO_AUTOPUBLISH" in src
     body = src[src.index("def _edit"):src.index("def _publish(")]
     assert "_publish_if_asked" in body
+
+
+def test_fetch_stage_does_not_shadow_the_cloud_module():
+    """`from studio import cloud` داخل الدالة جعل الاسم محلياً → UnboundLocalError."""
+    src = Path("studio/orchestrator.py").read_text(encoding="utf-8")
+    body = src[src.index("def _kernel_fetch"):src.index("def _story(")]
+    assert "from studio import cloud" not in body
+    assert "cloud.pick_episode" in body
