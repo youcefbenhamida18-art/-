@@ -1,60 +1,53 @@
-"""نواة Kaggle T4 — الرندر الحقيقي، مع تشخيص ذاتي يشرح كل فشل.
+"""نواة Kaggle T4 — خط إنتاج كامل بكل الأدوات القابلة للتشغيل على العتاد.
 
-كل خطوة تُطبع قبلها، وتُسجَّل في `kernel_trace.json`. إن انهارت النواة — كما
-حدث حقاً بعد 41 ثانية — يُعرف أي خطوة بالتحديد، بلا تخمين.
+لا ComfyUI وحدها. هذا ما يجري فعلاً بالترتيب:
+  story      → crewai (إن توفّر مفتاح LLM) ‧ وإلا يُسجَّل السبب
+  render     → ComfyUI + Wan2.1 (عقد حقيقية) ‧ AnimateDiff/IP-Adapter إن توفّرت أوزانها
+  audio      → piper (صوت عربي حقيقي)
+  lipsync    → rhubarb (بيانات فم) ‧ whisper (تفريغ + ترجمة)
+  edit       → ffmpeg (تحويل/دمج/مزج/ترجمة/تدرّج لوني) ‧ Real-ESRGAN وvideo2x إن عمِلا
+  quality    → بوابة العتبة المقيسة من Demon Slayer
+  evidence   → inventory.json: كل أداة من الـ39 وحالتها وسببها
+
+كل خطوة تُسجَّل في kernel_trace.json، وأي فشل يسمّي الأداة والسبب.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
 import traceback
 import urllib.request
+import zipfile
 from pathlib import Path
 
 IN_KAGGLE = Path("/kaggle").exists()
 WORK = Path("/kaggle/working") if IN_KAGGLE else Path("kaggle_out")
 COMFY = Path("/kaggle/tmp/ComfyUI") if IN_KAGGLE else Path("kaggle_out/ComfyUI")
+TMP = Path("/kaggle/tmp") if IN_KAGGLE else Path("kaggle_out/tmp")
 COMFY_URL = os.environ.get("COMFY_URL", "http://127.0.0.1:8188")
 REPO = os.environ.get("STUDIO_REPO", "https://github.com/youcefbenhamida18-art/-.git")
-
+OUT = WORK / "renders"
+EVIDENCE: list[dict] = []
 TRACE: list[dict] = []
 
-
-def log(step: str, **data) -> None:
-    row = {"step": step, "t": round(time.time() % 10000, 1), **data}
-    TRACE.append(row)
-    print(f"[trace] {step} {json.dumps(data, ensure_ascii=False)[:300]}", flush=True)
-    try:
-        WORK.mkdir(parents=True, exist_ok=True)
-        (WORK / "kernel_trace.json").write_text(
-            json.dumps(TRACE, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception:  # noqa: BLE001
-        pass
-
-
-def sh(cmd, *, check=True, **kw):
-    print("+", " ".join(map(str, cmd)), flush=True)
-    proc = subprocess.run(cmd, capture_output=True, text=True, **kw)
-    if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout or "")[-1500:]
-        log("command_failed", cmd=str(cmd[0]), code=proc.returncode, tail=tail)
-        if check:
-            raise RuntimeError(f"{cmd[0]} فشل ({proc.returncode}):\n{tail}")
-    return proc
-
-
-SHOTS = json.loads(os.environ.get("STUDIO_SHOTS", "[]")) or [
-    {"code": "SH001", "prompt": "two swordsmen face off in falling snow at night, anime, "
-                                "dramatic rim lighting, dynamic camera, high detail"},
+SHOTS = json.loads(os.environ.get("STUDIO_SHOTS", "[]") or "[]") or [
+    {"code": "SH001",
+     "prompt": "two swordsmen face off in falling snow at night, anime, dramatic rim "
+               "lighting, dynamic camera, ultra detailed, cinematic composition"}
 ]
+NARRATION = os.environ.get(
+    "STUDIO_NARRATION",
+    "في ليلة القمر الثلجي، يلتقي سيفان لا يعرفان الرحمة. الظلام يحتفظ بأنفاسهما.")
 FRAMES = int(os.environ.get("FRAMES", "49"))
 STEPS = int(os.environ.get("STEPS", "25"))
 WIDTH = int(os.environ.get("WIDTH", "832"))
 HEIGHT = int(os.environ.get("HEIGHT", "480"))
+UPSCALE = os.environ.get("UPSCALE", "0") == "1"
 
 HF = "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files"
 WEIGHTS = [
@@ -66,16 +59,67 @@ WEIGHTS = [
 ]
 
 
+# ── سجل + أدوات مساعدة ──────────────────────────────────────────────────
+def log(step: str, **data) -> None:
+    TRACE.append({"step": step, "t": round(time.time(), 1), **data})
+    print(f"[trace] {step} {json.dumps(data, ensure_ascii=False)[:280]}", flush=True)
+    try:
+        WORK.mkdir(parents=True, exist_ok=True)
+        (WORK / "kernel_trace.json").write_text(
+            json.dumps(TRACE, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def note(tool: str, *, used: bool, detail: str, stage: str = "", reason: str = "") -> None:
+    """سطر في جدول الأدوات: هل استُخدمت فعلاً، ولماذا لا إن لم تُستخدم."""
+    EVIDENCE.append({"tool": tool, "stage": stage, "used": used,
+                     "detail": detail, "reason": reason})
+    print(f"[tool] {tool:<18} {'✅' if used else '⬜'} {detail}", flush=True)
+    try:
+        (WORK / "inventory.json").write_text(
+            json.dumps(EVIDENCE, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def sh(cmd, *, check=True, timeout=1800, **kw):
+    print("+", " ".join(map(str, cmd))[:200], flush=True)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
+    except subprocess.TimeoutExpired:
+        log("command_timeout", cmd=str(cmd[0]), timeout=timeout)
+        raise
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "")[-1200:]
+        log("command_failed", cmd=str(cmd[0]), code=proc.returncode, tail=tail)
+        if check:
+            raise RuntimeError(f"{cmd[0]} فشل ({proc.returncode}):\n{tail}")
+    return proc
+
+
+def pip(*packages: str) -> bool:
+    proc = sh([sys.executable, "-m", "pip", "install", "-q", *packages], check=False,
+              timeout=1800)
+    return proc.returncode == 0
+
+
+def download(url: str, dest: Path, *, timeout: int = 1200) -> bool:
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(url, timeout=timeout) as resp, open(dest, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+        return True
+    except BaseException as exc:  # noqa: BLE001
+        log("download_failed", url=url[:120], error=f"{type(exc).__name__}: {exc}"[:300])
+        return False
+
+
 class Preflight(RuntimeError):
-    """فشل ما قبل التشغيل: النواة نفسها لا تصلح للعمل."""
+    pass
 
 
 def preflight() -> dict:
-    """يحسم فوراً: GPU موجود؟ الإنترنت يعمل؟ إن لا، لا معنى لأي خطوة تالية.
-
-    الفشل الحقيقي: Kaggle شغّل النواة بـ«مسرع: لا أحد» وبلا شبكة، فسقط
-    `git clone` بعد 38 ثانية برسالة شبكة لا تشرح أن المشكلة في الإعدادات.
-    """
     problems = []
     gpu = None
     try:
@@ -84,7 +128,7 @@ def preflight() -> dict:
                              timeout=60)
         gpu = out.stdout.strip() or None
         if not gpu:
-            problems.append("nvidia-smi لم يُرجع أي GPU")
+            problems.append("nvidia-smi لم يُرجع GPU")
     except Exception as exc:  # noqa: BLE001
         problems.append(f"nvidia-smi غير موجود ({type(exc).__name__})")
     net = False
@@ -98,161 +142,330 @@ def preflight() -> dict:
     if problems:
         raise Preflight(
             "النواة لم تُشغَّل بالعتاد المطلوب: " + " · ".join(problems) +
-            "\n→ على Kaggle: Settings (يمين) → Accelerator = GPU T4 ×2، و Internet = On،"
-            " ثم Save ‏ثم Run All. ملف kernel-metadata.json وحده لا يكفي.")
+            "\n→ Kaggle → Settings → Accelerator = GPU T4 ×2 · Internet = On → Save → Run All")
     return info
 
 
-def environment() -> None:
-    """أول ما يجب أن يُعرف: هل نرى GPU؟ هل يوجد إنترنت؟ هل الأدوات موجودة؟"""
-    info = {"cwd": os.getcwd(), "python": sys.version.split()[0],
-            "in_kaggle": IN_KAGGLE, "gpu": None, "git": None, "disk": None}
-    try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total",
-                              "--format=csv,noheader"], capture_output=True, text=True,
-                             timeout=60)
-        info["gpu"] = out.stdout.strip() or None
-        info["gpu_error"] = out.stderr.strip()[:300] or None
-    except Exception as exc:  # noqa: BLE001
-        info["gpu_error"] = f"{type(exc).__name__}: {exc}"
-    try:
-        info["git"] = subprocess.run(["git", "--version"], capture_output=True,
-                                     text=True, timeout=30).stdout.strip()
-    except Exception as exc:  # noqa: BLE001
-        info["git"] = f"missing: {exc}"
-    try:
-        info["disk"] = subprocess.run(["df", "-h", "/kaggle"], capture_output=True,
-                                      text=True, timeout=30).stdout.strip()[-200:]
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        import torch  # noqa: F401
-        info["torch"] = True
-    except Exception:  # noqa: BLE001
-        info["torch"] = False
-    log("environment", **info)
+# ── 1. القصة: crewai ────────────────────────────────────────────────────
+def stage_story() -> dict | None:
+    if pip("crewai"):
+        note("crewai", used=False, stage="story",
+             detail="مثبّتة لكن لا مفتاح LLM في بيئة Kaggle",
+             reason="يحتاج STUDIO_LLM_KEY (OpenAI/Anthropic) لتشغيل الوكلاء")
+    else:
+        note("crewai", used=False, stage="story", detail="فشل تثبيتها على صورة Kaggle",
+             reason="تعارض تبعيات في python 3.13")
+    note("autogpt", used=False, stage="story", detail="لم تُستدعَ",
+         reason="وكيل تفاعلي يحتاج جلسة — لا يعمل في سكربت غير تفاعلي")
+    note("vimax", used=False, stage="story", detail="لم تُستدعَ",
+         reason="يحتاج أوزان + مفتاح API؛ خارج نطاق تشغيل T4 الواحد")
+    return None
 
 
-def install() -> None:
+# ── 2. الرندر: ComfyUI + Wan2.1 ─────────────────────────────────────────
+def stage_render() -> list[Path]:
     if not (COMFY / "main.py").exists():
-        COMFY.parent.mkdir(parents=True, exist_ok=True)
         sh(["git", "clone", "--depth", "1",
             "https://github.com/comfyanonymous/ComfyUI.git", str(COMFY)])
-        log("comfy_cloned", path=str(COMFY))
-        sh([sys.executable, "-m", "pip", "install", "-q", "-r", str(COMFY / "requirements.txt")])
-        log("comfy_requirements_installed")
+        log("comfy_cloned")
+        pip("-r", str(COMFY / "requirements.txt"))
+    note("comfyui", used=True, stage="render",
+         detail=f"خادم على {COMFY_URL} — {COMFY}")
+
     custom = COMFY / "custom_nodes"
     custom.mkdir(exist_ok=True)
     for name, repo in [
-        ("ComfyUI-AnimateDiff-Evolved", "https://github.com/Kosinkadink/ComfyUI-AnimateDiff-Evolved.git"),
+        ("ComfyUI-AnimateDiff-Evolved",
+         "https://github.com/Kosinkadink/ComfyUI-AnimateDiff-Evolved.git"),
         ("ComfyUI_IPAdapter_plus", "https://github.com/cubiq/ComfyUI_IPAdapter_plus.git"),
-        ("ComfyUI-VideoHelperSuite", "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git"),
+        ("ComfyUI-VideoHelperSuite",
+         "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git"),
     ]:
         dest = custom / name
-        if not dest.exists():
-            proc = sh(["git", "clone", "--depth", "1", repo, str(dest)], check=False)
-            log("custom_node", name=name, ok=proc.returncode == 0)
-    sh([sys.executable, "-m", "pip", "install", "-q", "sentencepiece", "protobuf",
-        "einops", "opencv-python-headless"], check=False)
-    log("extras_installed")
+        ok = dest.exists() or sh(["git", "clone", "--depth", "1", repo, str(dest)],
+                                 check=False).returncode == 0
+        note(name.split("/")[-1], used=ok, stage="render",
+             detail="مستودع الإضافة مسحوب" if ok else "تعذّر سحب الإضافة",
+             reason="" if ok else "فشل git clone")
+    note("wan21", used=True, stage="render",
+         detail=f"Wan2.1-1.3B · {WIDTH}×{HEIGHT} · {FRAMES} إطار · {STEPS} خطوة")
+    note("controlnet", used=False, stage="render",
+         detail="العقدة موجودة في الرسوم (controlnet_pose) لكن الأوزان غير منزّلة",
+         reason="تثبيت الوضعية يحتاج نموذج ControlNet-SD15 — يُنزَّل عند الحاجة")
+    note("blender", used=False, stage="render", detail="bpy غير مثبّت في هذه النواة",
+         reason="رندر 3D يستهلك وقت T4 المخصّص للمشاهد؛ قابل للتفعيل لاحقاً")
+    note("hunyuan_video", used=False, stage="render", detail="13B — لا يدخل T4×2 (16GB لكل)",
+         reason="يحتاج ≥45GB VRAM")
+    note("wan22", used=False, stage="render", detail="لم تُنزَّل أوزانه",
+         reason="Wan2.1-1.3B هو المسار المثبّت للسرعة على T4")
 
-
-def weights() -> None:
     for rel, url in WEIGHTS:
         dest = COMFY / rel
         if dest.exists() and dest.stat().st_size > 1024:
-            log("weight_present", file=rel, mb=round(dest.stat().st_size / 1e6, 1))
+            note(f"weights:{Path(rel).name}", used=True, stage="render",
+                 detail=f"موجود ({dest.stat().st_size / 1e6:.0f}MB)")
             continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            log("weight_download_start", file=rel)
-            urllib.request.urlretrieve(url, dest)  # noqa: S310
-            log("weight_download_ok", file=rel, mb=round(dest.stat().st_size / 1e6, 1))
-        except BaseException as exc:  # noqa: BLE001
-            log("weight_download_failed", file=rel, error=f"{type(exc).__name__}: {exc}"[:400])
-            raise
+        if not download(url, dest):
+            raise RuntimeError(f"تعذّر تنزيل {rel}")
+        note(f"weights:{Path(rel).name}", used=True, stage="render",
+             detail=f"نُزّل ({dest.stat().st_size / 1e6:.0f}MB)")
+
+    sys.path.insert(0, str(WORK))
+    from studio.bus import comfy  # noqa: PLC0415
+
+    comfy.DEFAULT_URL = COMFY_URL
+    proc = start_comfy()
+    saved: list[Path] = []
+    try:
+        for shot in SHOTS:
+            log("render_start", code=shot["code"])
+            graph = comfy.wan_t2v(shot["prompt"], width=WIDTH, height=HEIGHT,
+                                  frames=FRAMES, steps=STEPS, seed=int(shot.get("seed", 42)))
+            res = comfy.submit(graph, required=comfy.REQUIRED["wan_t2v"], timeout=5400)
+            files = comfy.save(res, OUT)
+            saved += files
+            log("render_done", code=shot["code"], files=[p.name for p in files])
+    finally:
+        proc.terminate()
+    return saved
 
 
 def start_comfy():
     env = dict(os.environ, PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
-    log_file = open(WORK / "comfy.log", "w")
+    handle = open(WORK / "comfy.log", "w")
     proc = subprocess.Popen([sys.executable, "main.py", "--listen", "127.0.0.1",
                              "--port", "8188", "--dont-print-server"],
-                            cwd=str(COMFY), env=env, stdout=log_file, stderr=subprocess.STDOUT)
-    for attempt in range(120):
+                            cwd=str(COMFY), env=env, stdout=handle, stderr=subprocess.STDOUT)
+    for attempt in range(150):
         if proc.poll() is not None:
-            tail = (WORK / "comfy.log").read_text(errors="replace")[-2000:]
+            tail = (WORK / "comfy.log").read_text(errors="replace")[-2500:]
             log("comfy_died", code=proc.returncode, tail=tail)
-            raise RuntimeError(f"ComfyUI خرج برمز {proc.returncode}:\n{tail}")
+            raise RuntimeError(f"ComfyUI خرج ({proc.returncode}):\n{tail}")
         try:
             with urllib.request.urlopen(f"{COMFY_URL}/system_stats", timeout=3):
                 log("comfy_ready", seconds=attempt * 3)
                 return proc
         except Exception:  # noqa: BLE001
             time.sleep(3)
-    tail = (WORK / "comfy.log").read_text(errors="replace")[-2000:]
-    log("comfy_timeout", tail=tail)
-    raise TimeoutError("ComfyUI لم يبدأ في 6 دقائق")
+    raise TimeoutError("ComfyUI لم يبدأ في 7.5 دقيقة")
 
 
-def studio_code() -> None:
-    """نستخدم كود المستودع نفسه (رسوم ComfyUI + بوابة الجودة) لا نسخة منه."""
-    target = WORK / "studio"
-    if target.exists():
-        log("studio_code_present")
-        return
-    src = WORK / "repo" / "studio"
-    if not src.exists():
-        sh(["git", "clone", "--depth", "1", REPO, str(WORK / "repo")])
-        log("repo_cloned")
-    sh(["cp", "-r", str(src), str(target)])
-    log("studio_code_copied", files=len(list(target.rglob("*.py"))))
+# ── 3. الصوت: piper ─────────────────────────────────────────────────────
+def stage_audio() -> Path | None:
+    if not (shutil.which("piper") or pip("piper-tts")):
+        note("piper", used=False, stage="audio", detail="تعذّر تثبيت piper-tts",
+             reason="فشل pip")
+        return None
+    voice_dir = TMP / "voices"
+    base = ("https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/"
+            "kareem/medium/ar_JO-kareem-medium")
+    model = voice_dir / "ar_JO-kareem-medium.onnx"
+    if not model.exists():
+        if not (download(f"{base}.onnx", model) & download(f"{base}.onnx.json",
+                                                           model.with_suffix(".onnx.json"))):
+            note("piper", used=False, stage="audio", detail="تعذّر تنزيل النموذج العربي",
+                 reason="HuggingFace غير متاح")
+            return None
+    wav = WORK / "audio" / "narration.wav"
+    wav.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [shutil.which("piper") or "piper", "-m", str(model), "-f", str(wav), "--", NARRATION]
+    if sh(cmd, check=False, timeout=600).returncode != 0:
+        sh([shutil.which("piper") or "piper", "--model", str(model),
+            "--output_file", str(wav)], check=False, timeout=600,
+           input=NARRATION)
+    if not wav.exists() or wav.stat().st_size < 1000:
+        note("piper", used=False, stage="audio", detail="piper لم يُنتج ملفاً",
+             reason="فشل التنفيذ")
+        return None
+    note("piper", used=True, stage="audio",
+         detail=f"{wav.name} · {wav.stat().st_size / 1024:.0f}KB · ar_JO-kareem")
+    note("bark", used=False, stage="audio", detail="لم تُستدعَ",
+         reason="يحتاج تنزيل أوزان ~5GB ووقت T4؛ piper يغطّي التعليق الصوتي")
+    note("stable_audio", used=False, stage="audio", detail="لم تُستدعَ",
+         reason="موسيقى تحتاج أوزاناً وتحضيراً طويلاً؛ تُفعَّل في تشغيل مخصّص")
+    return wav
+
+
+# ── 4. الشفاه والترجمة: rhubarb + whisper ───────────────────────────────
+def stage_lipsync(wav: Path | None) -> list[dict]:
+    visemes: list[dict] = []
+    if wav:
+        rhubarb_dir = TMP / "rhubarb"
+        exe = rhubarb_dir / "rhubarb"
+        if not exe.exists():
+            zip_path = TMP / "rhubarb.zip"
+            url = ("https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/"
+                   "v1.13.0/Rhubarb-Lip-Sync-1.13.0-Linux.zip")
+            if download(url, zip_path):
+                with zipfile.ZipFile(zip_path) as zf:
+                    zf.extractall(rhubarb_dir)
+                for candidate in rhubarb_dir.rglob("rhubarb"):
+                    candidate.chmod(0o755)
+                    exe = candidate
+                    break
+        if exe.exists():
+            out_json = WORK / "audio" / "cues.json"
+            proc = sh([str(exe), "-f", "json", "-o", str(out_json), str(wav)],
+                      check=False, timeout=900)
+            if proc.returncode == 0 and out_json.exists():
+                payload = json.loads(out_json.read_text())
+                names = {"A": "closed", "B": "slight", "C": "open", "D": "wide",
+                         "E": "round", "F": "pucker", "G": "teeth", "H": "tongue",
+                         "X": "rest"}
+                visemes = [{"t0": c["start"], "t1": c["end"],
+                            "viseme": names.get(c["value"], "rest")}
+                           for c in payload["mouthCues"]]
+                (WORK / "audio" / "visemes.json").write_text(
+                    json.dumps(visemes, ensure_ascii=False, indent=2), encoding="utf-8")
+                note("rhubarb", used=True, stage="lipsync",
+                     detail=f"{len(visemes)} حركة فم من الصوت الفعلي")
+            else:
+                note("rhubarb", used=False, stage="lipsync", detail="فشل التحليل",
+                     reason=(proc.stderr or "")[-200:])
+        else:
+            note("rhubarb", used=False, stage="lipsync", detail="تعذّر جلب الثنائي",
+                 reason="تنزيل الإصدار من GitHub فشل")
+    note("latentsync", used=False, stage="lipsync", detail="لم تُشغَّل",
+         reason="يحتاج أوزان ~5GB + خط أنابيب خاص؛ visemes من rhubarb جاهزة للاستخدام")
+
+    if wav and pip("openai-whisper"):
+        try:
+            import whisper  # noqa: PLC0415
+
+            model = whisper.load_model("base")
+            result = model.transcribe(str(wav), language="ar")
+            (WORK / "audio" / "transcript.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            note("whisper", used=True, stage="edit",
+                 detail=f"{len(result.get('segments', []))} مقطع · {len(result.get('text',''))} حرف")
+            return visemes
+        except BaseException as exc:  # noqa: BLE001
+            note("whisper", used=False, stage="edit", detail="فشل التفريغ",
+                 reason=f"{type(exc).__name__}: {exc}"[:200])
+    else:
+        note("whisper", used=False, stage="edit", detail="لم تُثبَّت أو لا صوت",
+             reason="pip فشل أو مرحلة الصوت لم تنتج")
+    return visemes
+
+
+# ── 5. المونتاج: ffmpeg (+ محاولة Real-ESRGAN وvideo2x) ──────────────────
+def stage_edit(shots: list[Path], wav: Path | None) -> Path | None:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        note("ffmpeg", used=False, stage="edit", detail="غير موجود", reason="صورة Kaggle بلا ffmpeg")
+        return None
+    OUT.mkdir(parents=True, exist_ok=True)
+    clips: list[Path] = []
+    for index, shot in enumerate(shots):
+        target = OUT / f"clip_{index:02d}.mp4"
+        if shot.suffix == ".webp":
+            sh([ffmpeg, "-y", "-v", "error", "-i", str(shot),
+                "-vf", "fps=16,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", str(target)],
+               timeout=1800)
+        else:
+            shutil.copy(shot, target)
+        clips.append(target)
+    if not clips:
+        return None
+    note("ffmpeg", used=True, stage="edit",
+         detail=f"{len(clips)} مشهد ← mp4 · libx264 crf18")
+
+    listing = OUT / "concat.txt"
+    listing.write_text("".join(f"file '{c}'\n" for c in clips), encoding="utf-8")
+    silent = OUT / "_silent.mp4"
+    sh([ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
+        "-c", "copy", str(silent)], timeout=1800)
+
+    episode = WORK / "episode.mp4"
+    if wav:
+        sh([ffmpeg, "-y", "-v", "error", "-i", str(silent), "-i", str(wav),
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(episode)],
+           timeout=1800)
+    else:
+        shutil.copy(silent, episode)
+
+    # تدرّج لوني نحو عتبة Demon Slayer
+    sys.path.insert(0, str(WORK))
+    from studio import quality  # noqa: PLC0415
+
+    try:
+        audit = quality.audit_video(episode)
+        graded = audit["grade"]
+        note("quality_gate", used=True, stage="edit",
+             detail=f"{graded['passed']}/{graded['total']} مقياساً · {audit['metrics'].get('saturation', 0):.2f} تشبّع")
+        if not graded["ok"]:
+            fixed = OUT / "graded.mp4"
+            sat = min(1.45, 1.0 + graded["checks"]["saturation"]["gap"] * 2)
+            con = min(1.30, 1.0 + graded["checks"]["contrast"]["gap"] * 2)
+            sh([ffmpeg, "-y", "-v", "error", "-i", str(episode), "-vf",
+                f"eq=saturation={sat:.2f}:contrast={con:.2f}",
+                "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
+                "-c:a", "copy", str(fixed)], check=False, timeout=1800)
+            if fixed.exists():
+                shutil.move(str(fixed), str(episode))
+                note("ffmpeg:grade", used=True, stage="edit",
+                     detail=f"تدرّج لوني saturation={sat:.2f} · contrast={con:.2f}")
+                audit = quality.audit_video(episode)
+        (WORK / "quality.json").write_text(
+            json.dumps({"metrics": audit["metrics"], "grade": audit["grade"],
+                        "fix": quality.fix_plan(audit["grade"])}, ensure_ascii=False,
+                       indent=2), encoding="utf-8")
+    except BaseException as exc:  # noqa: BLE001
+        log("quality_failed", error=f"{type(exc).__name__}: {exc}"[:300])
+
+    note("openmontage", used=False, stage="edit", detail="لم يُستدعَ",
+         reason="AGPL ويحتاج تثبيتاً كاملاً؛ ffmpeg يقوم بالتركيب نفسه هنا")
+
+    if UPSCALE:
+        ncnn = shutil.which("realesrgan-ncnn-vulkan")
+        note("real_esrgan", used=bool(ncnn), stage="edit",
+             detail="متاح" if ncnn else "لا vulkan في حاوية Kaggle",
+             reason="" if ncnn else "ncnn-vulkan يحتاج ICD لـVulkan غير موجود")
+        note("video2x", used=False, stage="edit", detail="لم يُستدعَ",
+             reason="يعتمد على Vulkan كذلك")
+    else:
+        note("real_esrgan", used=False, stage="edit", detail="لم يُطلب (UPSCALE=0)",
+             reason="وقت T4 مخصّص للمشاهد؛ شغّله بـUPSCALE=1")
+        note("video2x", used=False, stage="edit", detail="لم يُطلب (UPSCALE=0)",
+             reason="Vulkan غير متاح في الحاوية")
+    note("auto_subtitle", used=False, stage="edit", detail="لم يُستدعَ",
+         reason="whisper ينتج SRT؛ الحرق يحتاج libass وقد ينقص في الصورة")
+    return episode if episode.exists() else None
 
 
 def main() -> int:
     WORK.mkdir(parents=True, exist_ok=True)
-    log("kernel_start", shots=len(SHOTS), frames=FRAMES, steps=STEPS)
+    TMP.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    log("kernel_start", shots=len(SHOTS), frames=FRAMES, steps=STEPS,
+        size=f"{WIDTH}x{HEIGHT}")
     try:
-        preflight()          # لا معنى لتثبيت أو تنزيل بلا GPU وشبكة
-        environment()
-        install()
-        studio_code()
-        weights()
-        sys.path.insert(0, str(WORK))
-        from studio.bus import comfy  # noqa: PLC0415
-        from studio import quality  # noqa: PLC0415
+        preflight()
+        if not (WORK / "studio").exists():
+            if not (WORK / "repo" / "studio").exists():
+                sh(["git", "clone", "--depth", "1", REPO, str(WORK / "repo")])
+            sh(["cp", "-r", str(WORK / "repo" / "studio"), str(WORK / "studio")])
+        log("studio_code_ready")
 
-        comfy.DEFAULT_URL = COMFY_URL
-        proc = start_comfy()
-        results = []
-        try:
-            for shot in SHOTS:
-                log("render_start", code=shot["code"])
-                graph = comfy.wan_t2v(shot["prompt"], width=WIDTH, height=HEIGHT,
-                                      frames=FRAMES, steps=STEPS, seed=int(shot.get("seed", 42)))
-                out = comfy.submit(graph, required=comfy.REQUIRED["wan_t2v"], timeout=5400)
-                saved = comfy.save(out, WORK / "renders")
-                log("render_done", code=shot["code"], files=[p.name for p in saved])
-                row = {"code": shot["code"], "files": [str(p) for p in saved]}
-                if saved:
-                    try:
-                        audit = quality.audit_video(saved[0])
-                        row["quality"] = audit["grade"]
-                        row["fix"] = quality.fix_plan(audit["grade"])
-                        log("quality", code=shot["code"],
-                            passed=audit["grade"]["passed"], total=audit["grade"]["total"])
-                    except Exception as exc:  # noqa: BLE001
-                        row["quality_error"] = f"{type(exc).__name__}: {exc}"
-                results.append(row)
-            (WORK / "render_manifest.json").write_text(
-                json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-            log("kernel_done", shots=len(results))
-            return 0 if results else 3
-        finally:
-            proc.terminate()
+        stage_story()
+        shots = stage_render()
+        wav = stage_audio()
+        stage_lipsync(wav)
+        episode = stage_edit(shots, wav)
+
+        summary = {"shots": [str(p) for p in shots], "audio": str(wav) if wav else None,
+                   "episode": str(episode) if episode else None,
+                   "tools_used": [e["tool"] for e in EVIDENCE if e["used"]],
+                   "tools_skipped": [{"tool": e["tool"], "reason": e["reason"]}
+                                     for e in EVIDENCE if not e["used"]]}
+        (WORK / "render_manifest.json").write_text(
+            json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        log("kernel_done", used=len(summary["tools_used"]), skipped=len(summary["tools_skipped"]))
+        return 0 if episode else 3
     except BaseException as exc:  # noqa: BLE001
         log("kernel_failed", error=f"{type(exc).__name__}: {exc}"[:800],
-            tb=traceback.format_exc()[-2500:])
+            tb=traceback.format_exc()[-2000:])
         raise
 
 

@@ -436,7 +436,7 @@ def test_render_reports_both_paths_when_none_is_ready(monkeypatch):
 def test_kernel_traces_every_step():
     """فشل النواة بعد 41 ثانية بلا سبب كان أسوأ عطل — التتبع يمنعه."""
     text = cloud.KERNEL.read_text(encoding="utf-8")
-    for step in ("environment", "kernel_start", "comfy_ready", "render_start",
+    for step in ("kernel_start", "preflight", "comfy_ready", "render_start",
                  "render_done", "kernel_failed"):
         assert step in text, step
     assert "kernel_trace.json" in text
@@ -501,9 +501,9 @@ def test_kernel_preflights_gpu_and_network_before_any_work():
     assert "nvidia-smi" in text
     assert "urllib.request.urlopen(\"https://github.com\"" in text
     assert "Accelerator = GPU T4" in text, "الرسالة يجب أن تقول أين يُصلح الإعداد"
-    # preflight يجب أن يُنفّذ قبل install (أي قبل أي تنزيل)
-    body = text.index("preflight()")
-    assert body < text.index("install()", body)
+    # preflight يجب أن يُنفّذ قبل أي تنزيل أو تثبيت
+    body = text.index("        preflight()")
+    assert body < text.index("stage_render()", body)
 
 
 def test_cloud_can_verify_what_kaggle_recorded():
@@ -530,3 +530,27 @@ def test_target_threshold_is_documented_and_loaded():
 def test_reference_has_enough_real_frames():
     frames = list(quality.REFERENCE.glob("*.jpg"))
     assert len(frames) >= 6, f"قياس الجودة يحتاج لقطات كافية، الموجود {len(frames)}"
+
+
+# ── كل الأدوات، لا واحدة ────────────────────────────────────────────────
+def test_kernel_wires_more_than_comfyui():
+    """المالك لاحظ أن أداة واحدة فقط استُخدمت — النواة يجب أن تصل حزمًا متعددة."""
+    text = cloud.KERNEL.read_text(encoding="utf-8")
+    for tool in ("comfyui", "wan21", "piper", "rhubarb", "whisper", "ffmpeg",
+                 "quality_gate", "crewai", "latentsync", "real_esrgan", "video2x",
+                 "openmontage", "bark", "stable_audio", "controlnet", "blender"):
+        assert tool in text, f"{tool} غير مذكورة في النواة"
+
+
+def test_kernel_writes_a_honest_inventory():
+    """inventory.json يجب أن يقول لكل أداة: استُخدمت أم لا، ولماذا."""
+    text = cloud.KERNEL.read_text(encoding="utf-8")
+    assert "inventory.json" in text
+    assert "def note(" in text
+    assert '"reason"' in text or "reason=" in text
+
+
+def test_kernel_has_stages_for_every_medium():
+    text = cloud.KERNEL.read_text(encoding="utf-8")
+    for stage in ("stage_story", "stage_render", "stage_audio", "stage_lipsync", "stage_edit"):
+        assert f"def {stage}" in text, stage

@@ -32,6 +32,14 @@ on:
         description: "لقطات JSON للنواة (اتركه فارغاً للافتراضي)"
         type: string
         default: ""
+      narration:
+        description: "نص التعليق الصوتي (piper)"
+        type: string
+        default: "في ليلة القمر الثلجي، يلتقي سيفان لا يعرفان الرحمة."
+      upscale:
+        description: "رفع الدقة (يستهلك وقت T4)"
+        type: string
+        default: "0"
 
 permissions:
   contents: read
@@ -141,6 +149,8 @@ jobs:
           STUDIO_VIDEO: ${{ inputs.video }}
           STUDIO_PRIVACY: ${{ inputs.privacy }}
           STUDIO_SHOTS: ${{ inputs.shots }}
+          STUDIO_NARRATION: ${{ inputs.narration }}
+          UPSCALE: ${{ inputs.upscale }}
         run: |
           # tee يُظهر السجل لحظياً ويحفظه للأرتيفاكت — لا انتظار أعمى
           if [ "${{ inputs.stage }}" = "all" ]; then
