@@ -1,16 +1,9 @@
-"""Pull a tool, use it, delete it. المستودع يبقى نظيفاً دائماً.
+"""اسحب أداة → اعمل بها → احذفها. المستودع نظيف دائماً.
 
-هذه هي الطريقة التي أمر بها المالك: لا تُنسخ الأدوات إلى المستودع.
-المستودع يحمل **مؤشر** (submodule) فقط، والمحتوى يُسحب وقت الحاجة ويُحذف بعده.
-
-    python -m studio.pull wan21             # سحب ~10MB من wan21
-    python -m studio.pull wan21 --delete    # حذفه بعد العمل
-    python -m studio.pull --all render      # كل أدوات مرحلة
-    python -m studio.pull --status          # ما المسحوب الآن؟
-
-لماذا لا `git submodule update` وحده؟
-  لأن المستودعات الضخمة (Blender 1.4GB، ComfyUI 109MB) لا يجب أن تُسحب في CI
-  بلا داعٍ. نحن نسحب فقط ما تحتاجه المرحلة التي نعمل عليها، ثم ننظّف.
+    python -m studio.pull wan21            # git clone --depth 1
+    python -m studio.pull wan21 --delete   # يُمحى
+    python -m studio.pull --status
+    python -m studio.pull --restore        # يعيد المؤشرات بعد git add -A
 """
 
 from __future__ import annotations
@@ -24,116 +17,97 @@ from pathlib import Path
 
 from studio import tools
 
-ROOT = Path(__file__).resolve().parent.parent
-TOOLS_DIR = ROOT / "tools"
-
-
-def _run(cmd: list[str], cwd: Path | None = None) -> int:
-    return subprocess.call(cmd, cwd=str(cwd) if cwd else None)
-
-
-def pull(name: str, *, depth: int = 1, quiet: bool = False) -> Path:
-    """يسحب المستودع إلى tools/<name> — بلا ضغط التاريخ (depth=1) للسرعة."""
-    tool = tools.BY_NAME.get(name)
-    if tool is None:
-        raise KeyError(f"أداة غير معروفة: {name}")
-    dest = TOOLS_DIR / name
-    if dest.exists() and any(dest.iterdir()):
-        if not quiet:
-            print(f"  ↺ {name} موجود بالفعل ({sum(1 for _ in dest.rglob('*'))} عنصر)")
-        return dest
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    url = f"{tool.url}.git"
-    if not quiet:
-        print(f"  ↓ {tool.name}: {tool.repo} → tools/{name} (depth {depth})")
-    code = _run(["git", "clone", "--depth", str(depth), "--quiet", url, str(dest)])
-    if code != 0:
-        raise RuntimeError(f"فشل سحب {tool.repo} (رمز {code}) — قد يكون خاصاً أو محذوفاً")
-    return dest
-
-
-def drop(name: str, *, quiet: bool = False) -> bool:
-    """يحذف المحتوى — هذه هي الخطوة التي تُبقي المستودع نظيفاً."""
-    dest = TOOLS_DIR / name
-    if not dest.exists():
-        return False
-    shutil.rmtree(dest, ignore_errors=True)
-    if not quiet:
-        print(f"  ✂ {name} محذوف")
-    return True
-
-
+ROOT = tools.ROOT
+TOOLS_DIR = tools.TOOLS_DIR
 LOCK = ROOT / "tools.lock.json"
 
 
-def write_lock() -> dict:
-    """يسجّل SHA كل أداة — مصدر الحقيقة الذي يُعاد به بناء المؤشرات."""
+def lock() -> dict:
+    """SHA مثبّت لكل أداة — مصدر الحقيقة لإعادة بناء المؤشرات."""
+    if LOCK.exists():
+        return json.loads(LOCK.read_text(encoding="utf-8"))
     rows = {}
-    for tool in tools.TOOLS:
-        if tool.kind != "submodule":
-            continue
-        out = subprocess.run(["git", "ls-tree", "HEAD", f"tools/{tool.name}"],
-                             cwd=str(ROOT), capture_output=True, text=True)
-        sha = out.stdout.split()[2] if out.stdout.strip() else None
-        if sha is None:
-            out = subprocess.run(["git", "ls-remote", tool.url + ".git", "HEAD"],
-                                 capture_output=True, text=True)
-            sha = out.stdout.split()[0] if out.stdout.strip() else None
-        rows[tool.name] = {"repo": tool.repo, "sha": sha}
-    LOCK.write_text(json.dumps(rows, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    for t in tools.SUBMODULES:
+        out = subprocess.run(["git", "ls-tree", "HEAD", f"tools/{t.key}"], cwd=str(ROOT),
+                             capture_output=True, text=True).stdout.split()
+        rows[t.key] = {"repo": t.repo, "sha": out[2] if len(out) > 2 else None}
     return rows
 
 
 def restore() -> int:
-    """يعيد بناء gitlinks من tools.lock.json بعد أي `git add -A` يمسحها.
-
-    السبب: ملف .gitignore يحتوي `tools/*` (كي لا يُلتزم محتوى الأدوات)، وgit
-    يعامل المؤشرات كأنها محذوفة عند `git add -A`. القفل يعيدها بنفس SHA.
-    """
-    if not LOCK.exists():
-        write_lock()
-    rows = json.loads(LOCK.read_text(encoding="utf-8"))
+    """`.gitignore` فيه tools/* فتعامل git مع المؤشرات كأنها محذوفة عند `git add -A`."""
+    rows = lock()
     count = 0
-    for name, row in rows.items():
-        if not row.get("sha"):
-            print(f"  ⚠ {name}: لا SHA في القفل")
-            continue
-        subprocess.run(["git", "update-index", "--add", "--cacheinfo",
-                        f"160000,{row['sha']},tools/{name}"], cwd=str(ROOT), check=True)
-        count += 1
+    for key, row in rows.items():
+        if row.get("sha"):
+            subprocess.run(["git", "update-index", "--add", "--cacheinfo",
+                            f"160000,{row['sha']},tools/{key}"], cwd=str(ROOT), check=True)
+            count += 1
     return count
 
 
-def status() -> dict:
-    rows = {}
-    for tool in tools.TOOLS:
-        if tool.kind != "submodule":
-            continue
-        dest = TOOLS_DIR / tool.name
-        size = 0
-        if dest.is_dir():
-            size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file())
-        rows[tool.name] = {"pulled": dest.is_dir() and any(dest.iterdir()), "bytes": size}
-    return rows
+def pull(key: str, *, depth: int = 1, quiet: bool = False) -> Path:
+    tool = tools.BY_KEY.get(key)
+    if tool is None:
+        raise KeyError(f"أداة غير معروفة: {key}")
+    dest = TOOLS_DIR / key
+    if dest.is_dir() and any(dest.iterdir()):
+        if not quiet:
+            print(f"  ↺ {key} موجود", flush=True)
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    sha = (lock().get(key) or {}).get("sha")
+    if not quiet:
+        print(f"  ↓ {tool.repo} → tools/{key}", flush=True)
+    cmd = ["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout"]
+    code = subprocess.call(cmd + [f"{tool.url}.git", str(dest)])
+    if code == 0 and sha:
+        # نثبّت على نفس الـSHA المسجّل في القفل — لا يفترض آخر إصدار
+        subprocess.run(["git", "fetch", "--quiet", "--depth", str(depth),
+                        "origin", sha], cwd=str(dest))
+        if subprocess.call(["git", "checkout", "--quiet", sha], cwd=str(dest)) != 0:
+            subprocess.call(["git", "checkout", "--quiet", "HEAD"], cwd=str(dest))
+    if code != 0:
+        raise RuntimeError(f"فشل سحب {tool.repo} (رمز {code})")
+    return dest
 
 
-def with_tool(name: str):
-    """سياق: اسحب → اعمل → احذف. حتى لو حدث خطأ، لا يبقى شيء."""
+def drop(key: str, *, quiet: bool = False) -> bool:
+    dest = TOOLS_DIR / key
+    if not dest.exists():
+        return False
+    shutil.rmtree(dest, ignore_errors=True)
+    if not quiet:
+        print(f"  ✂ {key} محذوف", flush=True)
+    return True
+
+
+def with_tool(key: str):
+    """اسحب → اعمل → احذف، حتى لو حدث استثناء."""
 
     class _Ctx:
         path: Path | None = None
 
         def __enter__(self) -> Path:
-            self.path = pull(name)
+            self.path = pull(key)
             return self.path
 
         def __exit__(self, *exc) -> None:
             if os.environ.get("STUDIO_KEEP_TOOLS") != "1":
-                drop(name)
+                drop(key)
             else:
-                print(f"  ⏸ {name} أُبقي (STUDIO_KEEP_TOOLS=1)")
+                print(f"  ⏸ {key} أُبقي (STUDIO_KEEP_TOOLS=1)", flush=True)
 
     return _Ctx()
+
+
+def status() -> dict:
+    rows = {}
+    for t in tools.SUBMODULES:
+        dest = TOOLS_DIR / t.key
+        size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file()) if dest.is_dir() else 0
+        rows[t.key] = {"pulled": dest.is_dir() and any(dest.iterdir()), "bytes": size}
+    return rows
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -141,43 +115,35 @@ def main(argv: list[str] | None = None) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
-    if argv[0] == "--lock":
-        rows = write_lock()
-        print(json.dumps(rows, ensure_ascii=False, indent=2))
-        return 0
     if argv[0] == "--restore":
-        print(f"أُعيدت {restore()} مؤشرات من {LOCK.name}")
+        print(f"أُعيدت {restore()} مؤشرات")
         return 0
     if argv[0] == "--status":
         rows = status()
         pulled = [k for k, v in rows.items() if v["pulled"]]
-        print(f"مسحوب: {len(pulled)}/{len(rows)}")
-        for name, row in rows.items():
-            if row["pulled"]:
-                print(f"  {name:<18}{row['bytes'] / 1e6:8.1f} MB")
+        print(f"مسحوب {len(pulled)}/{len(rows)}")
+        for k, v in rows.items():
+            if v["pulled"]:
+                print(f"  {k:<18}{v['bytes'] / 1e6:8.1f} MB")
         return 0
     if argv[0] == "--all":
         stage = argv[1] if len(argv) > 1 else None
-        picked = [t for t in tools.TOOLS if t.kind == "submodule"
-                  and (stage is None or t.stage == stage)]
-        print(f"سحب {len(picked)} أداة" + (f" من مرحلة {stage}" if stage else ""))
-        for tool in picked:
+        picked = [t for t in tools.SUBMODULES if stage is None or t.stage == stage]
+        for t in picked:
             try:
-                pull(tool.name)
+                pull(t.key)
             except RuntimeError as exc:
                 print(f"  ⚠ {exc}")
         return 0
-    name = argv[0]
-    delete = "--delete" in argv
-    keep = "--keep" in argv
-    if delete:
-        drop(name)
+    key = argv[0]
+    if "--delete" in argv:
+        drop(key)
         return 0
-    if keep:
+    if "--keep" in argv:
         os.environ["STUDIO_KEEP_TOOLS"] = "1"
     try:
-        pull(name)
-    except (KeyError, RuntimeError) as exc:
+        pull(key)
+    except (KeyError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f"✖ {exc}", file=sys.stderr)
         return 1
     return 0

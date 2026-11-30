@@ -1,25 +1,22 @@
-"""The line — خط الإنتاج الذي يربط الأدوات ولا يستبدلها.
+"""المايسترو — يربط الأدوات، ولا يستبدل أياً منها.
 
-لكل مرحلة: الأدوات التي **يجب** أن تعمل، والدالة التي تنفّذها.
-إن نقصت أداة، المرحلة تُرفض تماماً برسالة تسمّي الأداة والأمر الذي يثبّتها.
-القرار المتخذ: **لا بديل مكتوب بيدي** — لأنك طلبت ذلك صراحة.
+قاعدة صارمة (أمر المالك): إن نقصت أداة في مرحلة، المرحلة **تُرفض** ويُسمَّى
+المطلوب. لا موسيقى مُصنّعة، لا محرك بديل، لا فيديو وهمي.
 
-    python -m studio.orchestrator --plan                 # ما سيجري ولماذا
-    python -m studio.orchestrator --stage render         # مرحلة واحدة
-    python -m studio.orchestrator --run                  # الخط كاملاً
-    python -m studio.orchestrator --plan --project X
+    python -m studio.orchestrator --plan
+    python -m studio.orchestrator --stage render
+    python -m studio.orchestrator --run
 """
 
 from __future__ import annotations
 
 import json
 import os
-import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from studio import tools
+from studio import quality, tools
 from studio.bus import comfy, media
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,240 +33,210 @@ class StageResult:
     seconds: float = 0.0
 
 
-def _stage_requirements() -> dict[str, dict]:
-    """ما تحتاجه كل مرحلة فعلاً — يُقرأ من السجل الحقيقي للأدوات."""
-    return {
-        "story": {
-            "tools": ["crewai"],
-            "why": "وكلاء يكتبون القصة والسيناريو (crewaAI يعمل بلا GPU في السحابة)",
-            "runner": "_run_story",
-        },
-        "render": {
-            "tools": ["comfyui", "wan21"],
-            "why": "ComfyUI يشغّل عقود Wan/LTX على GPU — لا رندر بدونه",
-            "runner": "_run_render",
-        },
-        "audio": {
-            "tools": ["piper"],
-            "why": "تعليق صوتي حقيقي، لا نغمة مُصنّعة",
-            "runner": "_run_audio",
-        },
-        "lipsync": {
-            "tools": ["rhubarb"],
-            "why": "بيانات حركة الفم من الصوت الفعلي",
-            "runner": "_run_lipsync",
-        },
-        "edit": {
-            "tools": ["ffmpeg"],
-            "why": "الدمج والقص والـmux — ffmpeg هو الوحيد الذي يقوم بذلك",
-            "runner": "_run_edit",
-        },
-        "publish": {
-            "tools": ["google_api"],
-            "why": "YouTube Data API v3 للرفع",
-            "runner": "_run_publish",
-        },
-    }
+REQUIRES = {
+    "story": (["crewai"], "وكلاء يكتبون السيناريو (يعملون بلا GPU مع نموذج سحابي)"),
+    "render": (["comfyui"], "ComfyUI يشغّل عقود Wan/AnimateDiff/IP-Adapter — لا رندر بدونه"),
+    "audio": (["piper"], "تعليق صوتي حقيقي من piper"),
+    "lipsync": (["rhubarb"], "بيانات حركة الفم من الصوت الفعلي"),
+    "edit": (["ffmpeg"], "الدمج والقص والـmux — ffmpeg وحده"),
+    "publish": (["google_api"], "YouTube Data API v3"),
+}
 
 
-def plan(project: str | None = None) -> list[dict]:
-    out = []
-    for name, spec in _stage_requirements().items():
-        blocked = tools.ensure(spec["tools"])
-        out.append({
-            "stage": name, "why": spec["why"], "needs": spec["tools"],
-            "ready": not blocked, "blocked_by": blocked,
-            "next": ("جاهزة" if not blocked else
-                     " / ".join(bug.split(":")[0] for bug in blocked)),
-        })
-    return out
+def plan() -> list[dict]:
+    rows = []
+    for stage, (keys, why) in REQUIRES.items():
+        blocked = tools.ensure(keys)
+        rows.append({"stage": stage, "needs": keys, "why": why,
+                     "ready": not blocked, "blocked_by": blocked})
+    return rows
 
 
-def _run_story(ctx: dict) -> StageResult:
+def _story(ctx: dict) -> StageResult:
     try:
         from crewai import Agent, Crew, Task  # type: ignore
     except ImportError as exc:
-        raise media.ToolMissing("crewai", "الحزمة غير مثبّتة",
-                                "pip install crewai") from exc
-    idea = ctx.get("idea") or "قصة أنمي قصيرة عن صيّاد في ليلة قمر ثلجي"
-    agent = Agent(role="كاتب سيناريو أنمي", goal="كتابة سيناريو مشاهد قتال",
-                  backstory="خبير في كتابة أنمي الحركة", llm=os.environ.get("STUDIO_LLM", "gpt-4o-mini"))
-    task = Task(description=f"اكتب 6 مشاهد قصيرة لـ: {idea}. أعد JSON فقط: "
-                            '[{"code":"SH001","desc":"...","seconds":4}]',
-                expected_output="JSON list", agent=agent)
-    result = Crew(agents=[agent], tasks=[task]).kickoff()
-    raw = str(result)
+        raise media.ToolMissing("crewai", "crewai غير مثبّتة", "pip install crewai") from exc
+    idea = ctx.get("idea") or "قصة قتال أنمي في ليلة قمر ثلجي"
+    writer = Agent(role="كاتب سيناريو أنمي", goal="سيناريو مشاهد قتال موجزة",
+                   backstory="خبير أنمي حركة", llm=os.environ.get("STUDIO_LLM", "gpt-4o-mini"))
+    task = Task(description=(
+        f"اكتب 6 لقطات لـ: {idea}. أعد JSON فقط بالشكل: "
+        '[{"code":"SH001","prompt":"وصف بصري بالإنجليزية","seconds":4}]'), agent=writer,
+        expected_output="JSON array")
+    raw = str(Crew(agents=[writer], tasks=[task]).kickoff())
     out = DATA / "story.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(raw, encoding="utf-8")
-    return StageResult("story", True, f"سيناريو مكتوب ({len(raw)} حرف)", [str(out)])
+    return StageResult("story", True, f"سيناريو ({len(raw)} حرف)", [str(out)])
 
 
-def _run_render(ctx: dict) -> StageResult:
-    if not comfy.available() and os.environ.get("KAGGLE_USERNAME"):
-        # ComfyUI على T4 في Kaggle: نفس رسوم comfy.py تُرسل هناك
+def _render(ctx: dict) -> StageResult:
+    shots = ctx.get("shots") or [{"code": "SH001", "prompt": "two swordsmen in snow, anime"}]
+    if not comfy.available():
         from studio import cloud
 
-        shots = ctx.get("shots") or [{"code": "SH001",
-                                      "prompt": "two samurai face each other in snow, anime"}]
-        res = cloud.render_remote(shots, frames=int(ctx.get("frames", 49)),
-                                  steps=int(ctx.get("steps", 25)))
+        if not os.environ.get("KAGGLE_USERNAME"):
+            raise ConnectionError(
+                f"ComfyUI غير مشغّل على {comfy.base_url()}، ولا KAGGLE_USERNAME للنواة السحابية")
+        res = cloud.render(shots)
         if not res["ok"]:
-            return StageResult("render", False,
-                               f"Kaggle: {res.get('status')} {res.get('failure') or ''}".strip())
-        return StageResult("render", True, f"Kaggle T4: {len(res['files'])} مشهد", res["files"])
-    if not comfy.available():
-        raise ConnectionError(
-            f"ComfyUI غير مشغّل على {comfy.base_url()} — الرندر يحدث هناك، لا هنا.\n"
-            "  محلياً: python main.py --listen 0.0.0.0  |  Kaggle: انظر kaggle/studio_kernel")
-    shots = ctx.get("shots") or [{"code": "SH001", "prompt": "two samurai face each other in snow, anime"}]
+            return StageResult("render", False, f"Kaggle: {res.get('status')} "
+                                                f"{res.get('failure') or ''}".strip())
+        return StageResult("render", True, f"Kaggle T4: {len(res['files'])} ملف", res["files"])
+
     out_dir = DATA / "renders"
-    art, notes = [], []
+    files, notes = [], []
     for shot in shots:
-        prompt = shot.get("prompt") or shot.get("desc") or ""
-        graph = comfy.wan_t2v_graph(prompt)
+        graph = comfy.wan_t2v(shot["prompt"], frames=int(shot.get("frames", 49)),
+                              steps=int(shot.get("steps", 25)))
         try:
-            res = comfy.submit(graph, required=comfy.REQUIRED["wan_t2v"], timeout=float(os.environ.get("RENDER_TIMEOUT", 3600)))
+            res = comfy.submit(graph, required=comfy.REQUIRED["wan_t2v"])
         except LookupError as exc:
             return StageResult("render", False, str(exc), blocked_by=["comfyui-nodes"])
-        saved = comfy.save_outputs(res, out_dir)
-        art += [str(p) for p in saved]
-        notes.append(f"{shot['code']}: {len(res.get('files', []))} ملف")
-    return StageResult("render", bool(art), "؛ ".join(notes), art)
+        saved = comfy.save(res, out_dir)
+        files += [str(p) for p in saved]
+        notes.append(f"{shot['code']}: {len(saved)}")
+    return StageResult("render", bool(files), "؛ ".join(notes) or "لا مخرجات", files)
 
 
-def _run_audio(ctx: dict) -> StageResult:
-    script = ctx.get("narration") or "في ليلة القمر الثلجي، يلتقي سيفان لا يعرفان الرحمة."
-    wav = media.piper_say(script, DATA / "audio" / "narration.wav",
+def _quality_gate(files: list[str]) -> tuple[bool, str]:
+    """لا يمر مشهد دون عتبة Demon Slayer المقيسة."""
+    verdicts = []
+    for path in files:
+        if Path(path).suffix.lower() not in (".mp4", ".webp", ".mkv"):
+            continue
+        try:
+            audit = quality.audit_video(Path(path))
+        except Exception as exc:  # noqa: BLE001
+            return False, f"تعذّر القياس بـffmpeg: {exc}"
+        g = audit["grade"]
+        verdicts.append(f"{Path(path).name}: {g['passed']}/{g['total']}")
+        if not g["ok"]:
+            return False, ("دون العتبة — " + " | ".join(quality.fix_plan(g)[:2]) +
+                           f" [{verdicts[-1]}]")
+    return bool(verdicts), "؛ ".join(verdicts) or "لا فيديو للقياس"
+
+
+def _audio(ctx: dict) -> StageResult:
+    text = ctx.get("narration") or "في ليلة القمر الثلجي، يلتقي سيفان لا يعرفان الرحمة."
+    wav = media.piper_say(text, DATA / "audio" / "narration.wav",
                           models_dir=Path(os.environ.get("PIPER_MODELS", ROOT / "assets/voices")),
-                          language=os.environ.get("PIPER_LANG", "ar"))
-    return StageResult("audio", True, f"صوت: {media.probe_duration(wav):.1f} ثانية", [str(wav)])
+                          lang=os.environ.get("PIPER_LANG", "ar"))
+    return StageResult("audio", True, f"{media.duration(wav):.1f} ثانية", [str(wav)])
 
 
-def _run_lipsync(ctx: dict) -> StageResult:
+def _lipsync(ctx: dict) -> StageResult:
     wav = Path(ctx.get("audio") or DATA / "audio" / "narration.wav")
     if not wav.exists():
-        raise FileNotFoundError(f"لا صوت في {wav} — نفّذ مرحلة audio أولاً")
-    cues = media.rhubarb_cues(wav)
-    visemes = media.rhubarb_to_visemes(cues)
+        raise FileNotFoundError(f"لا صوت في {wav} — نفّذ audio أولاً")
+    cues = media.rhubarb(wav)
+    visemes = media.cues_to_visemes(cues)
     out = DATA / "audio" / "visemes.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(visemes, ensure_ascii=False, indent=2), encoding="utf-8")
     return StageResult("lipsync", True, f"{len(visemes)} حركة فم", [str(out)])
 
 
-def _run_edit(ctx: dict) -> StageResult:
-    clips = sorted((DATA / "renders").glob("*.webp")) + sorted((DATA / "renders").glob("*.mp4"))
+def _edit(ctx: dict) -> StageResult:
+    clips = sorted((DATA / "renders").glob("*.mp4")) or sorted((DATA / "renders").glob("*.webp"))
     if not clips:
-        raise FileNotFoundError("لا مشاهد لدمجها — مرحلة render لم تنتج شيئاً")
-    # webp المتحرك → mp4 بـffmpeg أولاً، ثم الدمج
+        raise FileNotFoundError("لا مشاهد — مرحلة render لم تنتج شيئاً")
     mp4s = []
     for clip in clips:
         if clip.suffix == ".webp":
             target = clip.with_suffix(".mp4")
-            media.run(["ffmpeg", "-y", "-i", str(clip), "-c:v", "libx264",
-                       "-pix_fmt", "yuv420p", str(target)], timeout=1800)
+            media.ffmpeg("-i", str(clip), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(target))
             mp4s.append(target)
         else:
             mp4s.append(clip)
     silent = DATA / "renders" / "_silent.mp4"
-    media.concat(mp4s, silent)
+    media.concat(mp4s, silent, reencode=True)
     audio = Path(ctx.get("audio") or DATA / "audio" / "narration.wav")
     final = DATA / "episode.mp4"
-    if audio.exists():
-        media.mux_audio(silent, audio, final)
-    else:
-        final = silent
-    return StageResult("edit", True, f"حلقة {media.probe_duration(final):.1f} ثانية", [str(final)])
+    media.mux(silent, audio, final) if audio.exists() else silent.replace(final)
+    return StageResult("edit", True, f"{media.duration(final):.1f} ثانية", [str(final)])
 
 
-def _run_publish(ctx: dict) -> StageResult:
-    try:
-        from googleapiclient.discovery import build  # type: ignore
-    except ImportError as exc:
-        raise media.ToolMissing("google_api", "الحزمة غير مثبّتة",
-                                "pip install google-api-python-client google-auth") from exc
+def _publish(ctx: dict) -> StageResult:
+    from studio import publish
+
     supplied = ctx.get("episode") or os.environ.get("STUDIO_VIDEO") or DATA / "episode.mp4"
     episode = Path(supplied)
     if not episode.exists():
         raise FileNotFoundError(f"لا فيديو في {episode}")
-    from studio.publish import youtube_upload
 
-    res = youtube_upload(episode, title=ctx.get("title") or "AniForge — مقطع تجريبي",
+    # بوابة الجودة قبل النشر — لا نرفع ما هو دون العتبة
+    ok, verdict = _quality_gate([str(episode)])
+    if not ok:
+        return StageResult("publish", False, f"رُفض النشر: {verdict}", blocked_by=["quality"])
+
+    res = publish.upload(episode, title=ctx.get("title") or "AniForge — مشهد",
                          description=ctx.get("description") or "",
-                         privacy=ctx.get("privacy") or "private")
-    return StageResult("publish", True, f"يوتيوب: {res}", [res.get("url", "")])
+                         privacy=os.environ.get("STUDIO_PRIVACY", "private"))
+    return StageResult("publish", True, f"{res['url']} (جودة: {verdict})", [res["url"]])
 
 
-RUNNERS = {name: spec["runner"] for name, spec in _stage_requirements().items()}
+RUNNERS = {"story": _story, "render": _render, "audio": _audio,
+           "lipsync": _lipsync, "edit": _edit, "publish": _publish}
 
 
-def run_stage(name: str, ctx: dict) -> StageResult:
-    spec = _stage_requirements().get(name)
-    if spec is None:
-        return StageResult(name, False, f"مرحلة غير معروفة: {name}")
-    blocked = tools.ensure(spec["tools"])
+def run_stage(stage: str, ctx: dict) -> StageResult:
+    if stage not in REQUIRES:
+        return StageResult(stage, False, f"مرحلة غير معروفة: {stage}")
+    keys, why = REQUIRES[stage]
+    blocked = tools.ensure(keys)
     if blocked:
-        return StageResult(name, False,
-                           "مرحلة مرفوضة — أدوات ناقصة:\n  " + "\n  ".join(blocked),
-                           blocked_by=spec["tools"])
+        return StageResult(stage, False, f"مرفوضة ({why}):\n  " + "\n  ".join(blocked),
+                           blocked_by=keys)
     t0 = time.time()
     try:
-        result = globals()[spec["runner"]](ctx)
+        res = RUNNERS[stage](ctx)
     except media.ToolMissing as exc:
-        result = StageResult(name, False, str(exc), blocked_by=[exc.tool])
+        res = StageResult(stage, False, str(exc), blocked_by=[exc.key])
     except Exception as exc:  # noqa: BLE001
-        result = StageResult(name, False, f"{type(exc).__name__}: {exc}")
-    result.seconds = round(time.time() - t0, 1)
-    return result
+        res = StageResult(stage, False, f"{type(exc).__name__}: {exc}")
+    res.seconds = round(time.time() - t0, 1)
+    return res
 
 
 def run(stages: list[str] | None = None, ctx: dict | None = None) -> list[StageResult]:
     ctx = dict(ctx or {})
-    chosen = stages or list(_stage_requirements())
-    results = []
-    for name in chosen:
-        print(f"\n▶ {name}")
-        res = run_stage(name, ctx)
-        icon = "✅" if res.ok else "✖"
-        print(f"  {icon} {res.detail}")
+    order = stages or list(REQUIRES)
+    results: list[StageResult] = []
+    for stage in order:
+        print(f"\n▶ {stage}", flush=True)
+        res = run_stage(stage, ctx)
+        print(("✅ " if res.ok else "✖ ") + res.detail, flush=True)
         if res.artifacts:
-            ctx.setdefault("artifacts", []).extend(res.artifacts)
-            if name == "audio":
+            if stage == "audio":
                 ctx["audio"] = res.artifacts[0]
-            if name == "edit":
+            if stage == "edit":
                 ctx["episode"] = res.artifacts[0]
         results.append(res)
         if not res.ok:
-            print(f"\n⛔ توقف عند {name}. لا انتقال صامت إلى بديل.")
+            print(f"⛔ توقف عند {stage} — لا انتقال صامت إلى بديل.", flush=True)
             break
+    DATA.mkdir(exist_ok=True)
+    (DATA / "run_manifest.json").write_text(
+        json.dumps([r.__dict__ for r in results], ensure_ascii=False, indent=2), encoding="utf-8")
     return results
 
 
 def main(argv: list[str] | None = None) -> int:
+    import sys
+
     argv = argv if argv is not None else sys.argv[1:]
     if "--plan" in argv or not argv:
-        rows = plan()
-        for row in rows:
-            icon = "✅" if row["ready"] else "⬜"
-            print(f"{icon} {row['stage']:<9} يحتاج: {', '.join(row['needs'])}")
-            print(f"    {row['why']}")
-            if not row["ready"]:
-                for bug in row["blocked_by"]:
-                    print(f"    ↳ {bug}")
-        ready = sum(1 for r in rows if r["ready"])
-        print(f"\n{ready}/{len(rows)} مراحل جاهزة على هذا الجهاز")
+        for row in plan():
+            print(("✅ " if row["ready"] else "⬜ ") + row["stage"] +
+                  f" — يحتاج {', '.join(row['needs'])}: {row['why']}")
+            for bug in row["blocked_by"]:
+                print(f"    ↳ {bug}")
         return 0
-    stages = None
-    if "--stage" in argv:
-        stages = [argv[argv.index("--stage") + 1]]
+    stages = [argv[argv.index("--stage") + 1]] if "--stage" in argv else None
     results = run(stages)
-    ok = all(r.ok for r in results)
-    manifest = DATA / "run_manifest.json"
-    manifest.parent.mkdir(parents=True, exist_ok=True)
-    manifest.write_text(json.dumps([r.__dict__ for r in results], ensure_ascii=False, indent=2),
-                        encoding="utf-8")
-    return 0 if ok else 3
+    return 0 if all(r.ok for r in results) else 3
 
 
 if __name__ == "__main__":

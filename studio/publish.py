@@ -1,7 +1,9 @@
-"""النشر: youtube (google-api-python-client) + telegram (python-telegram-bot).
+"""النشر — youtube عبر google-api-python-client. لا تيليجرام (بأمر المالك).
 
-لا مكتبة HTTP مكتوبة بيدي للرفع — المكتبتان الرسميتان تفعلان ذلك، وهذا هو المطلوب.
-الأسرار تُقرأ من البيئة فقط، ولا تُطبع قيمتها أبداً (وجود + طول فقط).
+أسماء الأسرار كما في صفحة المستودع بالضبط:
+    YT_CLIENT_ID · YT_CLIENT_SECRET · YT_REFRESH_TOKEN
+    KAGGLE_USERNAME · KAGGLE_API_TOKEN
+لا اسم بديل، ولا مساحة، ولا سطر جديد — تُقرأ كما هي.
 """
 
 from __future__ import annotations
@@ -10,95 +12,109 @@ import json
 import os
 from pathlib import Path
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
-
-# أسماء الأسرار في GitHub كما أضافها المالك → الأسماء التي يقرأها كود Google
-ALIASES = {
-    "YOUTUBE_CLIENT_ID": "YT_CLIENT_ID",
-    "YOUTUBE_CLIENT_SECRET": "YT_CLIENT_SECRET",
-    "YOUTUBE_REFRESH_TOKEN": "YT_REFRESH_TOKEN",
-    "TELEGRAM_BOT_TOKEN": "TG_TOKEN",
-    "TELEGRAM_CHAT_ID": "TG_CHAT_ID",
-}
+SECRETS = (
+    "YT_CLIENT_ID",
+    "YT_CLIENT_SECRET",
+    "YT_REFRESH_TOKEN",
+    "KAGGLE_USERNAME",
+    "KAGGLE_API_TOKEN",
+)
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
+          "https://www.googleapis.com/auth/youtube"]
 
 
 class PublishError(RuntimeError):
-    def __init__(self, message: str, *, step: str, hint: str) -> None:
+    def __init__(self, message: str, *, step: str, hint: str = ""):
         super().__init__(message)
-        self.step = step
-        self.hint = hint
-
-
-def apply_aliases() -> dict[str, bool]:
-    for src, dst in ALIASES.items():
-        if os.environ.get(src) and not os.environ.get(dst):
-            os.environ[dst] = os.environ[src]
-    return {name: bool(os.environ.get(name)) for name in ALIASES}
+        self.step, self.hint = step, hint
 
 
 def secret_report() -> dict:
-    """وجود + طول فقط. لا قيمة، ولا بادئة، ولا بصمة."""
-    apply_aliases()
+    """وجود + طول فقط. لا قيمة ولا بادئة ولا بصمة."""
     out = {}
-    for name in (*ALIASES.values(), "KAGGLE_USERNAME", "KAGGLE_KEY", "KAGGLE_API_TOKEN"):
-        value = os.environ.get(name) or ""
-        out[name] = {"present": bool(value), "length": len(value)}
+    for name in SECRETS:
+        raw = os.environ.get(name)
+        value = (raw or "").strip()
+        row = {"present": bool(value), "length": len(value)}
+        if raw and raw != value:
+            row["warning"] = "يحتوي مسافات/سطراً جديداً — قد يُرفض من Google"
+        out[name] = row
     return out
 
 
-# ---------------------------------------------------------------------------
-# YouTube
-# ---------------------------------------------------------------------------
-def youtube_credentials():
-    apply_aliases()
-    if not all(os.environ.get(k) for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN")):
-        _raise_missing_secrets()
+def missing() -> list[str]:
+    return [n for n in SECRETS[:3] if not (os.environ.get(n) or "").strip()]
+
+
+def credentials():
+    lacking = missing()
+    if lacking:
+        raise PublishError("أسرار يوتيوب ناقصة: " + ", ".join(lacking), step="config",
+                           hint="Repository secrets: YT_CLIENT_ID / YT_CLIENT_SECRET / YT_REFRESH_TOKEN")
     try:
         from google.auth.transport.requests import Request  # type: ignore
         from google.oauth2.credentials import Credentials  # type: ignore
     except ImportError as exc:
         raise PublishError("google-auth غير مثبّتة", step="import",
                            hint="pip install google-auth google-api-python-client") from exc
-    cid, secret, refresh = (os.environ.get("YT_CLIENT_ID"),
-                            os.environ.get("YT_CLIENT_SECRET"),
-                            os.environ.get("YT_REFRESH_TOKEN"))
-    creds = Credentials(token=None, refresh_token=refresh, client_id=cid,
-                        client_secret=secret, token_uri="https://oauth2.googleapis.com/token",
-                        scopes=SCOPES)
+
+    cid = os.environ["YT_CLIENT_ID"].strip()
+    secret = os.environ["YT_CLIENT_SECRET"].strip()
+    refresh = os.environ["YT_REFRESH_TOKEN"].strip()
+    creds = Credentials(token=None, refresh_token=refresh, client_id=cid, client_secret=secret,
+                        token_uri="https://oauth2.googleapis.com/token", scopes=SCOPES)
     try:
         creds.refresh(Request())
     except Exception as exc:  # noqa: BLE001
-        raise PublishError(redact(str(exc), secret, refresh), step="token_refresh",
-                           hint=("invalid_grant → التوكن منتهٍ/مُبطَل (وضع Testing ينهيه بعد 7 أيام). "
-                                 "deleted_client → العميل محذوف؛ أنشئ عميلاً جديداً وتوكن جديداً معاً.")
-                           ) from None
+        text = redact(str(exc), secret, refresh)
+        raise PublishError(text, step="token_refresh", hint=auth_hint(text)) from None
     return creds
 
 
-def _raise_missing_secrets() -> None:
-    """الأسرار تُذكر بأسمائها التي أضافها المالك، لا بأسمائها الداخلية."""
-    missing = [src for src in ("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET",
-                               "YOUTUBE_REFRESH_TOKEN")
-               if not os.environ.get(ALIASES[src])]
-    raise PublishError("أسرار يوتيوب ناقصة: " + ", ".join(missing), step="config",
-                       hint=("GitHub → Settings → Secrets and variables → Actions → "
-                             "Repository secrets (Environment secrets لا يراها جوب عادي)"))
+def auth_hint(text: str) -> str:
+    low = text.lower()
+    if "deleted_client" in low:
+        return ("العميل محذوف من Google Cloud — أنشئ عميل OAuth جديداً (Desktop) وولّد "
+                "refresh token جديداً، ثم استبدل YT_CLIENT_ID وYT_CLIENT_SECRET "
+                "وYT_REFRESH_TOKEN معاً (توكن عميل قديم لا يعمل مع عميل جديد).")
+    if "invalid_grant" in low:
+        return ("التوكن منتهٍ أو مُبطَل. إن كان التطبيق في وضع Testing فتنتهي توكنات "
+                "التحديث بعد 7 أيام — انشره إلى Production ثم ولّد توكناً جديداً.")
+    if "invalid_client" in low:
+        return "YT_CLIENT_ID أو YT_CLIENT_SECRET لا يطابقان العميل الذي صدر منه التوكن."
+    if "unauthorized_client" in low:
+        return "نوع العميل غير مؤهل — أنشئه كـ Desktop app وفعّل YouTube Data API v3."
+    if "invalid_request" in low:
+        return "طلب التوكن ناقص — تحقق من عدم وجود مسافات أو أسطر جديدة في الأسرار."
+    return "تحقق من أن الثلاثة من نفس العميل، وأن شاشة الموافقة منشورة (Production)."
 
 
-def redact(text: str, *secrets: str | None) -> str:
+def redact(text: str, *secrets: str) -> str:
     for value in secrets:
         if value and len(value) > 4:
-            text = text.replace(value, f"<{len(value)} chars>")
+            text = text.replace(value, f"<{len(value)} أحرف محجوبة>")
     return text
 
 
-def youtube_upload(video: Path, *, title: str, description: str = "", tags: list[str] | None = None,
-                   privacy: str = "private", category: str = "24", language: str = "ar",
-                   thumbnail: Path | None = None, progress=None) -> dict:
+def diagnose() -> dict:
+    info = {"present": {n: bool((os.environ.get(n) or "").strip()) for n in SECRETS[:3]}}
+    try:
+        credentials()
+        info["token"] = "ok"
+    except PublishError as exc:
+        info.update({"token": "failed", "step": exc.step, "error": str(exc), "hint": exc.hint})
+    except Exception as exc:  # noqa: BLE001
+        info.update({"token": "failed", "step": "unknown", "error": str(exc)})
+    return info
+
+
+def upload(video: Path, *, title: str, description="", tags=None, privacy="private",
+           category="24", language="ar", made_for_kids=False, progress=None) -> dict:
     video = Path(video)
     if not video.exists():
-        raise PublishError(f"لا فيديو في {video}", step="input", hint="شغّل مرحلة edit أولاً")
-    creds = youtube_credentials()
+        raise PublishError(f"لا فيديو في {video}", step="input",
+                           hint="مرّر مسار فيديو عبر STUDIO_VIDEO أو شغّل مرحلة edit")
+    creds = credentials()
     try:
         from googleapiclient.discovery import build  # type: ignore
         from googleapiclient.http import MediaFileUpload  # type: ignore
@@ -110,56 +126,31 @@ def youtube_upload(video: Path, *, title: str, description: str = "", tags: list
         "snippet": {"title": title[:100], "description": description[:4900],
                     "tags": (tags or [])[:30], "categoryId": category,
                     "defaultLanguage": language, "defaultAudioLanguage": language},
-        "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False,
+        "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": made_for_kids,
                    "embeddable": True},
     }
     media = MediaFileUpload(str(video), chunksize=8 * 1024 * 1024, resumable=True,
                             mimetype="video/mp4")
     request = yt.videos().insert(part="snippet,status", body=body, media_body=media)
-    response = None
+    response, retries = None, 0
     while response is None:
-        status, response = request.next_chunk()
+        try:
+            status, response = request.next_chunk()
+        except Exception as exc:  # noqa: BLE001 — إعادة محاولة الشبكة فقط
+            if retries >= 5:
+                raise PublishError(f"فشل الرفع: {exc}", step="upload") from exc
+            retries += 1
+            import time
+
+            time.sleep(2 ** retries)
+            continue
         if status and progress:
-            progress(status.progress(), status.resumable and "uploading" or "finalizing")
-    video_id = response["id"]
-    if thumbnail and Path(thumbnail).exists():
-        request = yt.thumbnails().set(videoId=video_id, media_body=str(thumbnail))
-        request.execute()
-    url = f"https://youtu.be/{video_id}"
+            progress(status.progress(), "uploading")
+    vid = response["id"]
     if progress:
-        progress(1.0, url)
-    return {"id": video_id, "url": url, "privacy": privacy,
+        progress(1.0, "done")
+    return {"id": vid, "url": f"https://youtu.be/{vid}", "privacy": privacy,
             "bytes": video.stat().st_size}
-
-
-# ---------------------------------------------------------------------------
-# Telegram
-# ---------------------------------------------------------------------------
-def telegram_notify(text: str, *, token: str | None = None, chat_id: str | None = None) -> dict:
-    """إشعار لحظي عند انتهاء الرندر أو حدوث خطأ — عبر المكتبة الرسمية."""
-    apply_aliases()
-    token = token or os.environ.get("TG_TOKEN")
-    chat_id = chat_id or os.environ.get("TG_CHAT_ID")
-    if not (token and chat_id):
-        return {"sent": False, "reason": "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID غير مضبوطين"}
-    try:
-        import asyncio
-
-        from telegram import Bot  # type: ignore
-    except ImportError as exc:
-        raise PublishError("python-telegram-bot غير مثبّتة", step="import",
-                           hint="pip install python-telegram-bot") from exc
-
-    async def _send() -> None:
-        async with Bot(token=token) as bot:
-            await bot.send_message(chat_id=chat_id, text=text[:4000],
-                                   disable_web_page_preview=False)
-
-    try:
-        asyncio.run(_send())
-        return {"sent": True, "chat": chat_id}
-    except Exception as exc:  # noqa: BLE001
-        return {"sent": False, "reason": redact(str(exc), token)}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -169,8 +160,8 @@ def main(argv: list[str] | None = None) -> int:
     if "--secrets" in argv:
         print(json.dumps(secret_report(), ensure_ascii=False, indent=2))
         return 0
-    if "--test-telegram" in argv:
-        print(telegram_notify("✅ AniForge: القناة تعمل"))
+    if "--diagnose" in argv:
+        print(json.dumps(diagnose(), ensure_ascii=False, indent=2))
         return 0
     print(__doc__)
     return 0

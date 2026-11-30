@@ -1,7 +1,7 @@
-"""Kaggle: دفع نواة الرندر، انتظارها، وسحب المشاهد. عبر kaggle-api الرسمية.
+"""Kaggle T4 — دفع النواة وانتظارها وسحب المشاهد، عبر kaggle-api الرسمية.
 
-لا محاكاة: النواة (`kaggle/studio_kernel.py`) تثبّت ComfyUI الرسمي وتشغّل
-Wan2.1-1.3B على T4، ثم تُخرج المشاهد. هذا الملف يدفعها ويتابعها ويسحب ناتجها.
+السرّان اللذان في صفحتك: KAGGLE_USERNAME (اسم المستخدم) وـKAGGLE_API_TOKEN (توكّن).
+Kaggle يقبل أيضاً KAGGLE_KEY؛ نكتب الشكل الذي وصل فعلاً ونقول أيّه.
 """
 
 from __future__ import annotations
@@ -12,119 +12,111 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-KERNEL_SRC = ROOT / "kaggle" / "studio_kernel.py"
-DEFAULT_SLUG = "aniforge-studio-render"
+KERNEL = ROOT / "kaggle" / "studio_kernel.py"
+SLUG = "aniforge-studio-render"
+
+
+def creds_info() -> dict:
+    user = (os.environ.get("KAGGLE_USERNAME") or "").strip()
+    token = (os.environ.get("KAGGLE_API_TOKEN") or "").strip()
+    key = (os.environ.get("KAGGLE_KEY") or "").strip()
+    return {"username": user, "has_api_token": bool(token), "has_key": bool(key),
+            "token_length": len(token or key)}
 
 
 def write_credentials() -> dict:
-    """Kaggle يقبل أربعة أشكال؛ نكتب الشكل الذي وصل فعلياً ونقول أيّه."""
-    user = os.environ.get("KAGGLE_USERNAME")
-    key = os.environ.get("KAGGLE_KEY")
-    token = os.environ.get("KAGGLE_API_TOKEN")
+    info = creds_info()
     home = Path(os.environ.get("KAGGLE_CONFIG_DIR", Path.home() / ".kaggle"))
     home.mkdir(parents=True, exist_ok=True)
-    if user and key:
-        (home / "kaggle.json").write_text(json.dumps({"username": user, "key": key}))
-        os.chmod(home / "kaggle.json", 0o600)
-        return {"written": "kaggle.json", "username": user, "key_length": len(key)}
-    if token:
-        (home / "access_token").write_text(token)
-        os.chmod(home / "access_token", 0o600)
-        return {"written": "access_token", "token_length": len(token)}
-    return {"written": None, "reason": "لا KAGGLE_USERNAME/KAGGLE_KEY ولا KAGGLE_API_TOKEN"}
+    if info["has_api_token"]:
+        path = home / "access_token"
+        path.write_text((os.environ.get("KAGGLE_API_TOKEN") or "").strip())
+        path.chmod(0o600)
+        return {"written": str(path), "method": "access_token", **info}
+    if info["has_key"] and info["username"]:
+        path = home / "kaggle.json"
+        path.write_text(json.dumps({"username": info["username"],
+                                    "key": (os.environ.get("KAGGLE_KEY") or "").strip()}))
+        path.chmod(0o600)
+        return {"written": str(path), "method": "kaggle.json", **info}
+    return {"written": None, "method": None, **info,
+            "reason": "لا KAGGLE_API_TOKEN ولا (KAGGLE_USERNAME + KAGGLE_KEY)"}
 
 
-def _api():
+def api():
     try:
         from kaggle.api.kaggle_api_extended import KaggleApi  # type: ignore
     except ImportError as exc:
         raise RuntimeError("kaggle غير مثبّتة — pip install kaggle") from exc
-    api = KaggleApi()
-    api.authenticate()
-    return api
+    obj = KaggleApi()
+    obj.authenticate()
+    return obj
 
 
-def build_metadata(username: str, slug: str, *, shots: list[dict] | None = None,
-                   frames: int = 49, steps: int = 25) -> dict:
-    """kernel-metadata.json بالشكل الذي يقرأه kaggle-api."""
+def metadata(username: str, slug: str = SLUG) -> dict:
+    """kernel-metadata.json — GPU مفعّل، إنترنت مفعّل (لتنزيل الأوزان)."""
     return {
-        "id": f"{username}/{slug}",
-        "title": "AniForge Studio Render",
-        "code_file": "studio_kernel.py",
-        "language": "python",
-        "kernel_type": "script",
-        "is_private": True,
-        "enable_gpu": True,
-        "enable_internet": True,
-        "dataset_sources": [],
-        "competition_sources": [],
-        "kernel_sources": [],
+        "id": f"{username}/{slug}", "title": "AniForge Studio Render",
+        "code_file": "studio_kernel.py", "language": "python", "kernel_type": "script",
+        "is_private": True, "enable_gpu": True, "enable_internet": True,
+        "dataset_sources": [], "competition_sources": [], "kernel_sources": [],
         "model_sources": [],
     }
 
 
-def push(*, slug: str = DEFAULT_SLUG, shots: list[dict] | None = None,
-         frames: int = 49, steps: int = 25, username: str | None = None) -> dict:
-    creds = write_credentials()
-    username = username or creds.get("username") or os.environ.get("KAGGLE_USERNAME")
+def push(slug: str = SLUG) -> dict:
+    info = write_credentials()
+    username = info["username"]
     if not username:
-        raise RuntimeError("لا اسم مستخدم Kaggle — اضبط KAGGLE_USERNAME")
-    if not KERNEL_SRC.exists():
-        raise FileNotFoundError(f"سكربت النواة مفقود: {KERNEL_SRC}")
+        raise RuntimeError("KAGGLE_USERNAME غير مضبوط")
+    if not KERNEL.exists():
+        raise FileNotFoundError(KERNEL)
     work = ROOT / "kaggle" / "_push"
     work.mkdir(parents=True, exist_ok=True)
-    (work / "studio_kernel.py").write_text(KERNEL_SRC.read_text(encoding="utf-8"), encoding="utf-8")
-    meta = build_metadata(username, slug, shots=shots, frames=frames, steps=steps)
-    (work / "kernel-metadata.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    api = _api()
-    api.kernels_push(str(work))
-    return {"pushed": meta["id"], "gpu": True, "credentials": creds.get("written")}
+    (work / "studio_kernel.py").write_text(KERNEL.read_text(encoding="utf-8"), encoding="utf-8")
+    (work / "kernel-metadata.json").write_text(json.dumps(metadata(username, slug), indent=2))
+    api().kernels_push(str(work))
+    return {"pushed": f"{username}/{slug}", "gpu": True, "auth": info["method"]}
 
 
-def wait(*, slug: str = DEFAULT_SLUG, username: str | None = None,
-         timeout: float = 3 * 3600, poll: float = 60) -> dict:
-    """ينتظر انتهاء النواة ويعيد حالتها. Kaggle يعطي: queued/running/complete/error."""
-    api = _api()
-    username = username or os.environ.get("KAGGLE_USERNAME")
-    deadline = time.time() + timeout
+def wait(slug: str = SLUG, *, timeout: float = 3 * 3600, poll: float = 45) -> dict:
+    obj = api()
+    username = creds_info()["username"]
+    ref = f"{username}/{slug}"
+    end = time.time() + timeout
     last = None
-    while time.time() < deadline:
-        status = api.kernels_status(f"{username}/{slug}")
-        state = getattr(status, "status", str(status))
+    while time.time() < end:
+        status = obj.kernels_status(ref)
+        state = str(getattr(status, "status", status)).lower()
         if state != last:
             print(f"  · Kaggle: {state}", flush=True)
             last = state
-        if state.lower() in ("complete", "error", "cancel_acknowledged"):
-            return {"status": state, "ok": state.lower() == "complete",
+        if state in ("complete", "error", "cancelacknowledged", "cancel_acknowledged"):
+            return {"status": state, "ok": state == "complete",
                     "failure": getattr(status, "failure_message", None)}
         time.sleep(poll)
     return {"status": "timeout", "ok": False}
 
 
-def fetch(*, slug: str = DEFAULT_SLUG, username: str | None = None,
-          dest: Path | None = None) -> Path:
-    """يسحب ناتج النواة (مشاهد + render_manifest.json)."""
-    api = _api()
-    username = username or os.environ.get("KAGGLE_USERNAME")
+def fetch(slug: str = SLUG, dest: Path | None = None) -> Path:
     dest = Path(dest or ROOT / "data" / "kaggle_out")
     dest.mkdir(parents=True, exist_ok=True)
-    api.kernels_output(f"{username}/{slug}", path=str(dest), force=True)
+    api().kernels_output(f"{creds_info()['username']}/{slug}", path=str(dest), force=True)
     return dest
 
 
-def render_remote(shots: list[dict], *, frames: int = 49, steps: int = 25,
-                  dest: Path | None = None) -> dict:
-    """الرحلة الكاملة: دفع → انتظار → سحب. تُستخدم من مرحلة render في المنسّق."""
-    pushed = push(shots=shots, frames=frames, steps=steps)
-    print(f"  ↑ {pushed['pushed']} (GPU مفعّل)")
-    result = wait()
-    if not result["ok"]:
-        return {"ok": False, **pushed, **result}
-    out = fetch(dest=dest)
+def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
+    """دفع → انتظار → سحب. تُستدعى من مرحلة render في المنسّق."""
+    pushed = push(slug)
+    print(f"  ↑ {pushed['pushed']} (T4 مفعّل)", flush=True)
+    state = wait(slug)
+    if not state["ok"]:
+        return {"ok": False, **pushed, **state}
+    out = fetch(slug)
+    files = [p for p in out.rglob("*") if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
     manifest = out / "render_manifest.json"
-    files = [p for p in out.rglob("*") if p.suffix.lower() in (".webp", ".mp4", ".gif")]
     return {"ok": bool(files), "files": [str(f) for f in files],
-            "manifest": str(manifest) if manifest.exists() else None, **pushed, **result}
+            "manifest": str(manifest) if manifest.exists() else None, **pushed, **state}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -140,11 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     if "--wait" in argv:
         print(json.dumps(wait(), ensure_ascii=False, indent=2))
         return 0
-    if "--status" in argv:
-        api = _api()
-        u = os.environ.get("KAGGLE_USERNAME")
-        print(json.dumps({"kaggle": str(api.kernels_list(mine=True)[:5])} if u else
-                         {"error": "KAGGLE_USERNAME غير مضبوط"}, ensure_ascii=False))
+    if "--fetch" in argv:
+        print(fetch())
         return 0
     print(__doc__)
     return 0

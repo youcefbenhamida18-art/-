@@ -3,4 +3,4 @@ __pycache__/
 .venv/
 data/
 tools/*
-*.egg-info/
+!tools/.gitkeep

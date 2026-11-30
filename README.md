@@ -1,103 +1,121 @@
-# AniForge Studio — خط إنتاج مبني على أدوات حقيقية
+# AniForge Studio
 
-لا شيء هنا من صنعي يعمل مكان أداة. المستودع **أسلاك**: يفحص كل أداة، يربطها،
-وإن غابت **يرفض العمل** ويقول ما ينقص والأمر الذي يثبّتها. لا بديل صامت.
+خط إنتاج واحد يربط **39 أداة حقيقية**. لا شيء هنا يعمل مكان أداة: الكود أسلاك،
+وإن غابت أداة **يتوقف الخط** ويسمّيها ويقول أمر تثبيتها.
 
 ```
-فكرة → [crewai/AutoGPT/ViMax] → سيناريو
-     → [ComfyUI + Wan2.1 / LTX-Video / AnimateDiff] → مشاهد على GPU
-     → [piper] صوت  → [rhubarb / LatentSync] شفاه
-     → [Real-ESRGAN] دقة  → [whisper] ترجمة  → [ffmpeg/OpenMontage] دمج
-     → [YouTube Data API v3] نشر  → [telegram] إشعار
-     → الكل مُشغَّل يدوياً من GitHub Actions
+فكرة → [crewai · AutoGPT · ViMax] سيناريو
+     → [ComfyUI + Wan2.1/2.2 · AnimateDiff+IP-Adapter · ControlNet · LTX] مشاهد على T4
+     → [piper] صوت → [rhubarb / LatentSync] شفاه
+     → [Real-ESRGAN · video2x · ffmpeg · whisper] دقة وترجمة ودمج
+     → [بوابة الجودة] عتبة Demon Slayer — لا يمر شيء دونها
+     → [YouTube Data API v3] نشر
+     → الكل يُشغَّل من GitHub Actions بزر واحد
 ```
 
-## حالة الأدوات الآن (قياس فعلي، لا تقدير)
+## 1. الهدف مقيس، لا موصوف
 
-```bash
-python -m studio.tools          # يفحص كل أداة على هذا الجهاز
-python -m studio.orchestrator --plan
-```
+نزّلت لقطات من فيلم **Demon Slayer: Infinity Castle** (`reference/`) وقِستها:
 
-النتيجة المحلية المتوقعة: `0/6` مراحل. **هذا صحيح وليس عطلاً** — لا GPU هنا،
-ولا ComfyUI، ولا piper. الفحص يقول الحقيقة بدل أن ينتج فيديو وهمياً.
-
-## الطريقة التي أمر بها المالك: اسحب → استخدم → احذف
-
-المستودع يحمل **17 مؤشر submodule** فقط (كتلة git واحدة لكل أداة، بلا محتوى):
-
-```bash
-python -m studio.pull wan21          # سحب (depth 1)
-python -m studio.pull wan21 --delete # حذف بعد العمل
-python -m studio.pull --status       # ما المسحوب الآن؟
-python -m studio.pull --all render   # كل أدوات مرحلة
-```
-
-`studio/pull.py` يستخدم `git clone --depth 1` من نفس المستودع الرسمي، و`drop()`
-يمسح المحتوى. `with_tool()` يحذف حتى لو حدث استثناء. المستودع يبقى نظيفاً دائماً.
-
-> لماذا gitlink يدوي وليس `git submodule add`؟ لأن `git submodule add` يستدعي
-> `git submodule add` على مستودع فيه ملفات غير مُلتزَمة، والأهم: نريد المؤشر
-> **بلا نسخ محتوى**. المؤشر مثبّت على SHA محدد لكل أداة (`.gitmodules` + gitlinks)،
-> فسحب أي أداة يعطي نفس الإصدار الذي اختُبر معه الربط.
-
-## الأسلاك — ملف لكل أداة/عائلة
-
-| ملف | الأداة | السطح الحقيقي المستخدم |
+| المقياس | اللقطات الثلاث | العتبة المعتمدة |
 |---|---|---|
-| `studio/bus/comfy.py` | ComfyUI + Wan2.1 + LTX + AnimateDiff | `POST /prompt`، `/object_info`، `/history/{id}`، `/view` |
-| `studio/bus/media.py` | piper, rhubarb, whisper, Real-ESRGAN, ffmpeg, LatentSync | أوامر CLI الحقيقية + مكتبة `openai-whisper` |
-| `studio/publish.py` | google-api-python-client, python-telegram-bot | `videos().insert`، `thumbnails().set`، `Bot.send_message` |
-| `studio/tools.py` | السجل: 37 مستودعاً + فحص حقيقي | CLI / وحدة بايثون / منفذ TCP / submodule |
-| `studio/orchestrator.py` | المايسترو | يرفض المرحلة إن نقصت أدواتها |
+| التشبّع | 0.535 – 0.662 | **0.50** |
+| بكسلات عالية التشبّع | 54.5% – 73.2% | **50%** |
+| حيوية اللون (Hasler-Süsstrunk) | 0.342 – 0.490 | **0.34** |
+| التباين | 0.295 – 0.345 | **0.27** |
+| الإضاءة | 0.579 – 0.684 | **0.48** |
+| أقل ضلع | 1080px | **1080px** |
 
-## التشغيل اليدوي من GitHub Actions
+```bash
+python -m studio.quality              # يقيس المرجع ويطبع العتبة
+python -m studio.quality data/x.mp4   # يقيّم مشهداً ويعيد خطة الإصلاح
+```
 
-`Actions → AniForge Studio — تشغيل يدوي → Run workflow`
+`_quality_gate()` في المنسّق يمنع **النشر** لأي فيديو دون العتبة، ويقترح الإصلاح
+بالأداة الحقيقية (`ffmpeg eq=saturation=…` أو `realesrgan-ncnn-vulkan`).
 
-| المُدخل | المعنى |
+## 2. الروابط الميتة: 10 روابط → المستودع الحقيقي
+
+كل رابط تحقّقتُ منه بـ`gh api repos/<owner>/<name>`:
+
+| ما أرسلته | الحالة | المستودع الحقيقي |
+|---|---|---|
+| `OpenMontage/OpenMontage` | 404 | **OpenMontageInc/OpenMontage** · 84k★ · AGPL-3.0 |
+| `Toonflow/Toonflow` | 404 | **HBAI-Ltd/Toonflow-app** · 23k★ · MIT |
+| `aimangastudio/aimangastudio` | 404 | **morsoli/aimangastudio** · 1.5k★ |
+| `slizievsky/video-2-x` | 404 | **k4yt3x/video2x** · 23k★ · AGPL-3.0 |
+| `Jandedoup/automatic-subtitles` | 404 | **m1guelpf/auto-subtitle** · 2.3k★ |
+| `butterbread/Rhubarb-Lip-Sync` | 404 | **DanielSWolf/rhubarb-lip-sync** · 2.8k★ |
+| `OpenTalker/LatentSync` | 404 | **bytedance/LatentSync** · 6.3k★ |
+| `camenduru/open-sora-stack` | 404 | **PKU-YuanGroup/Open-Sora-Plan** + **hpcaitech/Open-Sora** |
+| `jellyfish-ai/jellyfish` | 404 | لا يوجد مستودع عام — لا بديل مُخترع |
+| `github/gh-actions` | ليس مستودعاً | `actions/checkout` |
+
+## 3. المستودع نظيف دائماً — 21 submodule
+
+```bash
+python -m studio.pull wan21           # git clone --filter=blob:none --no-checkout
+python -m studio.pull wan21 --delete  # يُمحى
+python -m studio.pull --status
+```
+
+المستودع يحمل **21 مؤشر gitlink** مثبّتة على SHA محدد (`tools.lock.json`)،
+بلا أي محتوى. `.gitignore` فيه `tools/*`، لذلك `python -m studio.pull --restore`
+يعيد المؤشرات بعد أي `git add -A` (اختبار يحرس ذلك).
+
+## 4. الأسلاك
+
+| ملف | الأداة | السطح الحقيقي |
+|---|---|---|
+| `studio/bus/comfy.py` | ComfyUI | `POST /prompt` · `/object_info` · `/history/{id}` · `/view` — 4 رسوم: Wan T2V · AnimateDiff+IP-Adapter · ControlNet · LTX I2V |
+| `studio/bus/media.py` | piper · rhubarb · whisper · Real-ESRGAN · video2x · ffmpeg · LatentSync · bark | أوامر CLI الحقيقية |
+| `studio/publish.py` | google-api-python-client | `videos().insert` — **لا تيليجرام** |
+| `studio/cloud.py` | kaggle-api | `kernels_push` · `kernels_status` · `kernels_output` |
+| `kaggle/studio_kernel.py` | T4 | ComfyUI الرسمي + إضافاته + Wan2.1-1.3B |
+| `studio/quality.py` | ffmpeg + PIL | عتبة المرجع |
+
+## 5. التشغيل اليدوي
+
+`Actions → AniForge Studio → Run workflow`
+
+| المُدخل | القيم |
 |---|---|
-| `stage` | `plan` / `story` / `render` / `audio` / `lipsync` / `edit` / `publish` / `all` |
-| `pull_tools` | سحب أدوات المرحلة ثم حذفها داخل الجاري |
-| `project` | اسم المشروع |
-| `privacy` | private / unlisted / public |
+| `stage` | plan · story · render · audio · lipsync · edit · publish · all |
+| `pull_tools` | اسحب أدوات المرحلة ثم احذفها |
+| `video` | مسار فيديو جاهز للنشر (لتجاوز الرندر) |
+| `privacy` | private · unlisted · public |
 
-الـworkflow يطبع حالة كل أداة، ثم خطة المراحل، ثم ينفّذ، ثم يرفع `data/` كأرتيفاكت،
-ثم يرسل إشعار تيليجرام. **الأسرار تُطبع أسماءها وأطوالها فقط — لا قيم أبداً.**
+الأسرار بالأسماء التي في صفحتك حرفياً: `KAGGLE_USERNAME` · `KAGGLE_API_TOKEN` ·
+`YT_CLIENT_ID` · `YT_CLIENT_SECRET` · `YT_REFRESH_TOKEN`.
+تُطبع **أسماؤها وأطوالها فقط**، مع تحذير إن كان فيها مسافة أو سطر جديد.
 
-## ماذا يحتاج ليعمل فعلاً
+## 6. ما يلزم لكل مرحلة
 
 | المرحلة | المطلوب |
 |---|---|
-| render | ComfyUI على GPU (Kaggle T4) + أوزان Wan2.1-1.3B؛ `COMFY_URL` أو `--listen` |
-| audio | `pip install piper-tts` + نموذج صوت عربي في `assets/voices/` |
-| lipsync | ثنائي Rhubarb من الإصدارات |
-| edit | `apt-get install ffmpeg` (يُثبّته الـworkflow تلقائياً) |
-| publish | أسرار OAuth صالحة: **عميل جديد + توكن جديد معاً** (انظر أدناه) |
-| إشعار | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` |
+| render | `KAGGLE_USERNAME` + `KAGGLE_API_TOKEN` (T4 مجاني) أو ComfyUI محلي عبر `COMFY_URL` |
+| audio | `pip install piper-tts` + نموذج `ar_*.onnx` في `assets/voices/` |
+| lipsync | ثنائي Rhubarb من إصدارات المستودع |
+| edit | ffmpeg (يثبّته الـworkflow) |
+| publish | أسرار OAuth صالحة + فيديو يبلغ العتبة |
 
-### أسرار يوتيوب — ما تعلّمناه من تشغيل حقيقي
+## 7. حدود صريحة
 
-آخر تشغيل فعلي أعاد `deleted_client (401)`: العميل الذي صدر منه التوكن محذوف.
-الحل: عميل OAuth جديد (Desktop) + `python -m studio.integrations... --auth` + استبدال
-الثلاثة **معاً**. التوكن القديم لا يعمل مع عميل جديد، ووضع Testing يُنهي التوكن بعد 7 أيام.
+- **لا 14B على T4.** اختبار `test_no_14b_model_in_any_graph` يمنع إدخاله بالخطأ.
+  Wan2.1/2.2-**1.3B** أو LTX-2B على T4؛ 14B وHunyuanVideo-13B تحتاج A100/H100.
+- **Demon Slayer مستوى استوديو Ufotable** (24–30 إطاراً/ثانية برسم يدوي، إضاءة
+  مرسومة، choreography بشري). Wan/AnimateDiff يبلغ **الجمالية واللون والحركة**،
+  لا الدقة الحركية لإطار مرسوم بيد. العتبة أعلاه تضمن ألا يخرج شيء باهت.
+- `DiffSensei` بلا رخصة، `morsoli/aimangastudio` بلا رخصة → للاستخدام الشخصي.
+- ComfyUI GPL-3.0 · OpenMontage AGPL-3.0 · text-generation-webui AGPL-3.0.
+- نسخة مرجعية للقطات لأغراض التحليل الفني فقط، لا تُنشر.
 
-## حدود صريحة
-
-- **Wan2.1-14B / HunyuanVideo (13B) / Mochi-1** لا تعمل على T4 واحدة. المسار الواقعي:
-  Wan2.1-**1.3B** أو LTX-Video على T4، و14B على A100/H100 أو خدمة مستضافة.
-- `DiffSensei` بلا رخصة صريحة → للاستخدام الشخصي فقط.
-- `ComfyUI` GPL-3.0، `OpenMontage` AGPL-3.0، `text-generation-webui` AGPL-3.0،
-  `python-telegram-bot` GPL-3.0 → التوزيع يخضع لشروطها.
-- 6 من الروابط التي أرسلت للمالك كانت 404؛ استُبدلت بالمستودعات الحقيقية
-  (`OpenMontageInc/OpenMontage`، `HBAI-Ltd/Toonflow-app`، `morsoli/aimangastudio`،
-  `k4yt3x/video2x`، `m1guelpf/auto-subtitle`، `DanielSWolf/rhubarb-lip-sync`).
-
-## الاختبارات
+## 8. الاختبارات
 
 ```bash
-.venv/bin/python -m pytest tests/ -q     # 22 اختبار ربط
+.venv/bin/python -m pytest tests/ -q     # 36 اختباراً
 ```
 
-تتحقق من: كل مرحلة لها أدوات، الرسوم البيانية لـComfyUI تشير لعقد مُعلنة فقط،
-الأدوات الغائبة تفشل بأمر التثبيت، المنسّق يرفض ولا يستبدل، الأسرار لا تُسرَّب.
+تحرس: كل مرحلة لها أدوات · الروابط الميتة مصححة · الرسوم البيانية تشير لعقد معلنة ·
+IP-Adapter موجود لثبات الشخصية · لا 14B · الأدوات الغائبة تفشل بأمر التثبيت ·
+المنسّق يرفض ولا يستبدل · الأسرار لا تُسرَّب · **لا تيليجرام** · بوابة الجودة ترفض الرمادي.

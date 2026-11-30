@@ -1,68 +1,84 @@
+[submodule "tools/actions_checkout"]
+	path = tools/actions_checkout
+	url = https://github.com/actions/checkout.git
+	branch = main
+[submodule "tools/ai_comic_factory"]
+	path = tools/ai_comic_factory
+	url = https://github.com/jbilcke-hf/ai-comic-factory.git
+	branch = main
+[submodule "tools/aimangastudio"]
+	path = tools/aimangastudio
+	url = https://github.com/morsoli/aimangastudio.git
+	branch = main
 [submodule "tools/autogpt"]
 	path = tools/autogpt
 	url = https://github.com/Significant-Gravitas/AutoGPT.git
 	branch = master
-[submodule "tools/story_diffusion"]
-	path = tools/story_diffusion
-	url = https://github.com/HVision-NKU/StoryDiffusion.git
+[submodule "tools/blender_mcp"]
+	path = tools/blender_mcp
+	url = https://github.com/ahujasid/blender-mcp.git
 	branch = main
 [submodule "tools/diff_sensei"]
 	path = tools/diff_sensei
 	url = https://github.com/jianzongwu/DiffSensei.git
 	branch = main
-[submodule "tools/vimax"]
-	path = tools/vimax
-	url = https://github.com/HKUDS/ViMax.git
-	branch = main
-[submodule "tools/toonflow"]
-	path = tools/toonflow
-	url = https://github.com/HBAI-Ltd/Toonflow-app.git
-	branch = master
-[submodule "tools/aimangastudio"]
-	path = tools/aimangastudio
-	url = https://github.com/morsoli/aimangastudio.git
-	branch = main
-[submodule "tools/waoowaoo"]
-	path = tools/waoowaoo
-	url = https://github.com/waooAI/waoowaoo.git
-	branch = main
-[submodule "tools/wan21"]
-	path = tools/wan21
-	url = https://github.com/Wan-Video/Wan2.1.git
-	branch = main
 [submodule "tools/hunyuan_video"]
 	path = tools/hunyuan_video
 	url = https://github.com/Tencent-Hunyuan/HunyuanVideo.git
-	branch = main
-[submodule "tools/mochi1"]
-	path = tools/mochi1
-	url = https://github.com/genmoai/models.git
-	branch = main
-[submodule "tools/open_sora_plan"]
-	path = tools/open_sora_plan
-	url = https://github.com/PKU-YuanGroup/Open-Sora-Plan.git
-	branch = main
-[submodule "tools/blender_mcp"]
-	path = tools/blender_mcp
-	url = https://github.com/ahujasid/blender-mcp.git
 	branch = main
 [submodule "tools/latentsync"]
 	path = tools/latentsync
 	url = https://github.com/bytedance/LatentSync.git
 	branch = main
-[submodule "tools/openmontage"]
-	path = tools/openmontage
-	url = https://github.com/OpenMontageInc/OpenMontage.git
+[submodule "tools/ltx_video"]
+	path = tools/ltx_video
+	url = https://github.com/Lightricks/LTX-Video.git
 	branch = main
-[submodule "tools/video_shotcraft"]
-	path = tools/video_shotcraft
-	url = https://github.com/Vincentwei1021/video-shotcraft.git
+[submodule "tools/mochi1"]
+	path = tools/mochi1
+	url = https://github.com/genmoai/models.git
 	branch = main
 [submodule "tools/open_creator"]
 	path = tools/open_creator
 	url = https://github.com/krillinai/OpenCreator.git
 	branch = master
-[submodule "tools/actions_checkout"]
-	path = tools/actions_checkout
-	url = https://github.com/actions/checkout.git
+[submodule "tools/open_sora"]
+	path = tools/open_sora
+	url = https://github.com/hpcaitech/Open-Sora.git
+	branch = main
+[submodule "tools/open_sora_plan"]
+	path = tools/open_sora_plan
+	url = https://github.com/PKU-YuanGroup/Open-Sora-Plan.git
+	branch = main
+[submodule "tools/openmontage"]
+	path = tools/openmontage
+	url = https://github.com/OpenMontageInc/OpenMontage.git
+	branch = main
+[submodule "tools/story_diffusion"]
+	path = tools/story_diffusion
+	url = https://github.com/HVision-NKU/StoryDiffusion.git
+	branch = main
+[submodule "tools/toonflow"]
+	path = tools/toonflow
+	url = https://github.com/HBAI-Ltd/Toonflow-app.git
+	branch = master
+[submodule "tools/video_shotcraft"]
+	path = tools/video_shotcraft
+	url = https://github.com/Vincentwei1021/video-shotcraft.git
+	branch = main
+[submodule "tools/vimax"]
+	path = tools/vimax
+	url = https://github.com/HKUDS/ViMax.git
+	branch = main
+[submodule "tools/wan21"]
+	path = tools/wan21
+	url = https://github.com/Wan-Video/Wan2.1.git
+	branch = main
+[submodule "tools/wan22"]
+	path = tools/wan22
+	url = https://github.com/Wan-Video/Wan2.2.git
+	branch = main
+[submodule "tools/waoowaoo"]
+	path = tools/waoowaoo
+	url = https://github.com/waooAI/waoowaoo.git
 	branch = main
