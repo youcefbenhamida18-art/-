@@ -221,6 +221,13 @@ def stage_render() -> list[Path]:
             log("render_start", code=shot["code"])
             graph = comfy.wan_t2v(shot["prompt"], width=WIDTH, height=HEIGHT,
                                   frames=FRAMES, steps=STEPS, seed=int(shot.get("seed", 42)))
+            info = comfy.object_info()
+            graph, fixed = comfy.repair(graph, info)
+            for line in fixed:
+                log("graph_repaired", note=line)
+            missing = [n for n in comfy.REQUIRED["wan_t2v"] if n not in info]
+            if missing:
+                log("nodes_missing", nodes=missing)
             res = comfy.submit(graph, required=comfy.REQUIRED["wan_t2v"], timeout=5400)
             files = comfy.save(res, OUT)
             saved += files
@@ -464,8 +471,24 @@ def main() -> int:
         log("kernel_done", used=len(summary["tools_used"]), skipped=len(summary["tools_skipped"]))
         return 0 if episode else 3
     except BaseException as exc:  # noqa: BLE001
-        log("kernel_failed", error=f"{type(exc).__name__}: {exc}"[:800],
+        log("kernel_failed", error=f"{type(exc).__name__}: {exc}"[:1500],
             tb=traceback.format_exc()[-2000:])
+        if isinstance(exc, ValueError):
+            # الرسم مرفوض: احفظ مواصفات العقد لنعرف ما يقبله الخادم فعلاً
+            try:
+                sys.path.insert(0, str(WORK))
+                from studio.bus import comfy  # noqa: PLC0415
+
+                info = comfy.object_info()
+                wanted = ("UNETLoader", "CLIPLoader", "VAELoader", "EmptyHunyuanLatentVideo",
+                          "KSampler", "SaveAnimatedWEBP", "CLIPTextEncode", "VAEDecode")
+                spec = {n: info.get(n) for n in wanted}
+                (WORK / "diag_nodes.json").write_text(
+                    json.dumps(spec, ensure_ascii=False, indent=2, default=str),
+                    encoding="utf-8")
+                log("diag_saved", nodes=sorted(k for k, v in spec.items() if v))
+            except Exception as inner:  # noqa: BLE001
+                log("diag_failed", error=str(inner)[:200])
         raise
 
 
