@@ -407,3 +407,12 @@ def test_kaggle_introspect_reaches_the_api(monkeypatch, tmp_path):
     assert out["step"] in {"introspect", "introspect_inactive"}
     if out["step"] == "introspect":
         assert "IntrospectToken" in out["detail"] or "SSL" in out["detail"] or "Error" in out["detail"]
+
+
+def test_inactive_token_hint_says_generate_a_new_one():
+    """السبب الذي أثبته Kaggle نفسه: التوكن غير نشط — لا الشكل ولا الاسم."""
+    from studio import cloud
+
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert "introspect_inactive" in src
+    assert "غير نشط" in src and "إعدادات Kaggle" in src
