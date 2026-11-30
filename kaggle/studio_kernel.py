@@ -66,6 +66,43 @@ WEIGHTS = [
 ]
 
 
+class Preflight(RuntimeError):
+    """فشل ما قبل التشغيل: النواة نفسها لا تصلح للعمل."""
+
+
+def preflight() -> dict:
+    """يحسم فوراً: GPU موجود؟ الإنترنت يعمل؟ إن لا، لا معنى لأي خطوة تالية.
+
+    الفشل الحقيقي: Kaggle شغّل النواة بـ«مسرع: لا أحد» وبلا شبكة، فسقط
+    `git clone` بعد 38 ثانية برسالة شبكة لا تشرح أن المشكلة في الإعدادات.
+    """
+    problems = []
+    gpu = None
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total",
+                              "--format=csv,noheader"], capture_output=True, text=True,
+                             timeout=60)
+        gpu = out.stdout.strip() or None
+        if not gpu:
+            problems.append("nvidia-smi لم يُرجع أي GPU")
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"nvidia-smi غير موجود ({type(exc).__name__})")
+    net = False
+    try:
+        urllib.request.urlopen("https://github.com", timeout=20).read(1)
+        net = True
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"الشبكة محجوبة (github.com): {type(exc).__name__}")
+    info = {"gpu": gpu, "internet": net, "problems": problems}
+    log("preflight", **info)
+    if problems:
+        raise Preflight(
+            "النواة لم تُشغَّل بالعتاد المطلوب: " + " · ".join(problems) +
+            "\n→ على Kaggle: Settings (يمين) → Accelerator = GPU T4 ×2، و Internet = On،"
+            " ثم Save ‏ثم Run All. ملف kernel-metadata.json وحده لا يكفي.")
+    return info
+
+
 def environment() -> None:
     """أول ما يجب أن يُعرف: هل نرى GPU؟ هل يوجد إنترنت؟ هل الأدوات موجودة؟"""
     info = {"cwd": os.getcwd(), "python": sys.version.split()[0],
@@ -176,6 +213,7 @@ def main() -> int:
     WORK.mkdir(parents=True, exist_ok=True)
     log("kernel_start", shots=len(SHOTS), frames=FRAMES, steps=STEPS)
     try:
+        preflight()          # لا معنى لتثبيت أو تنزيل بلا GPU وشبكة
         environment()
         install()
         studio_code()

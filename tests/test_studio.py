@@ -491,3 +491,27 @@ def test_workflow_always_shows_the_log():
     text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
     assert "studio.logtail" in text
     assert "PIPESTATUS" in text, "رمز خروج المرحلة يجب ألا يُبتلع بـtee"
+
+
+# ── Preflight: الفشل الحقيقي على Kaggle ──────────────────────────────────
+def test_kernel_preflights_gpu_and_network_before_any_work():
+    """Kaggle شغّل النواة بلا GPU وبلا شبكة، فسقط git clone برسالة شبكة مضللة."""
+    text = cloud.KERNEL.read_text(encoding="utf-8")
+    assert "def preflight" in text
+    assert "nvidia-smi" in text
+    assert "urllib.request.urlopen(\"https://github.com\"" in text
+    assert "Accelerator = GPU T4" in text, "الرسالة يجب أن تقول أين يُصلح الإعداد"
+    # preflight يجب أن يُنفّذ قبل install (أي قبل أي تنزيل)
+    body = text.index("preflight()")
+    assert body < text.index("install()", body)
+
+
+def test_cloud_can_verify_what_kaggle_recorded():
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert "def verify_settings" in src
+    assert "enableGpu" in src and "enableInternet" in src
+
+
+def test_workflow_accepts_shot_list():
+    text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
+    assert "STUDIO_SHOTS" in text

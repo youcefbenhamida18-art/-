@@ -28,6 +28,10 @@ on:
         type: choice
         default: private
         options: [private, unlisted, public]
+      shots:
+        description: "لقطات JSON للنواة (اتركه فارغاً للافتراضي)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -136,6 +140,7 @@ jobs:
           COMFY_URL: ${{ vars.COMFY_URL }}
           STUDIO_VIDEO: ${{ inputs.video }}
           STUDIO_PRIVACY: ${{ inputs.privacy }}
+          STUDIO_SHOTS: ${{ inputs.shots }}
         run: |
           # tee يُظهر السجل لحظياً ويحفظه للأرتيفاكت — لا انتظار أعمى
           if [ "${{ inputs.stage }}" = "all" ]; then
