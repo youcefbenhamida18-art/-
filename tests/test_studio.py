@@ -650,3 +650,11 @@ def test_summary_names_who_holds_the_gpu():
         assert "me/kernel" in text and "running" in text
     finally:
         Path("data/kaggle_active.json").unlink()
+
+
+def test_cloud_can_escape_a_stuck_queue():
+    """45 دقيقة طابور مرّتين: المخرج نواة جديدة باسم آخر + حالة خام للمقارنة."""
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert "def run_on" in src
+    assert "KAGGLE_ALT_SLUG" in src
+    assert "def raw_status" in src
