@@ -825,3 +825,32 @@ def test_animated_webp_is_decoded_with_pillow():
     src = cloud.KERNEL.read_text(encoding="utf-8")
     assert "def _extract_webp" in src
     assert "from PIL import Image" in src
+
+
+# ── أين الفيديو؟ الأرتيفاكت كان 1207 بايت ────────────────────────────────
+def test_artifact_paths_include_the_kernel_output():
+    """الفيديو نُزّل في data/kaggle_out/ ولم يشمله upload-artifact."""
+    text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
+    body = text[text.index("upload-artifact"):]
+    assert "data/kaggle_out/**" in body
+    assert "data/episode*.mp4" in body
+    assert "data/*.mp4" in body
+
+
+def test_episode_is_picked_and_copied_to_data():
+    from studio import cloud
+    import tempfile
+    d = Path(tempfile.mkdtemp())
+    (d / "episode.mp4").write_bytes(b"x" * 100)
+    (d / "clip_00.mp4").write_bytes(b"x" * 400)
+    assert cloud.pick_episode(sorted(d.glob("*.mp4"))).name == "episode.mp4"
+    src = Path("studio/cloud.py").read_text(encoding="utf-8")
+    assert 'ROOT / "data" / "episode.mp4"' in src
+
+
+def test_publish_happens_automatically_after_render():
+    src = Path("studio/orchestrator.py").read_text(encoding="utf-8")
+    assert "def _publish_if_asked" in src
+    assert "STUDIO_AUTOPUBLISH" in src
+    body = src[src.index("def _edit"):src.index("def _publish(")]
+    assert "_publish_if_asked" in body

@@ -44,6 +44,10 @@ on:
         description: "اسم نواة Kaggle (فارغ = الافتراضي؛ تغييره يتجاوز طابوراً عالقاً)"
         type: string
         default: ""
+      autopublish:
+        description: "ارفع الفيديو إلى يوتيوب بعد نجاح الرندر (1 نعم)"
+        type: string
+        default: "1"
       queue_minutes:
         description: "أقصى انتظار في طابور Kaggle (دقيقة)"
         type: string
@@ -159,6 +163,7 @@ jobs:
           STUDIO_SHOTS: ${{ inputs.shots }}
           STUDIO_NARRATION: ${{ inputs.narration }}
           UPSCALE: ${{ inputs.upscale }}
+          STUDIO_AUTOPUBLISH: ${{ inputs.autopublish }}
           KAGGLE_QUEUE_MINUTES: ${{ inputs.queue_minutes }}
           KAGGLE_SLUG: ${{ inputs.slug != '' && inputs.slug || 'aniforge-studio' }}
         run: |
@@ -200,6 +205,8 @@ jobs:
             data/secret_check.json
             data/renders/
             data/renders/**
+            data/kaggle_out/**
+            data/episode*.mp4
             data/*.mp4
             studio_run.log
           if-no-files-found: warn
