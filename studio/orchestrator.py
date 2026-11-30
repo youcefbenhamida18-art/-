@@ -189,7 +189,8 @@ def _run_publish(ctx: dict) -> StageResult:
     except ImportError as exc:
         raise media.ToolMissing("google_api", "الحزمة غير مثبّتة",
                                 "pip install google-api-python-client google-auth") from exc
-    episode = Path(ctx.get("episode") or DATA / "episode.mp4")
+    supplied = ctx.get("episode") or os.environ.get("STUDIO_VIDEO") or DATA / "episode.mp4"
+    episode = Path(supplied)
     if not episode.exists():
         raise FileNotFoundError(f"لا فيديو في {episode}")
     from studio.publish import youtube_upload

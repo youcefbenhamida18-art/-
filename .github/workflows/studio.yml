@@ -90,6 +90,7 @@ jobs:
           COMFY_URL: ${{ vars.COMFY_URL }}
           WAN_ANIMATE_API: ${{ secrets.WAN_ANIMATE_API }}
           STUDIO_PRIVACY: ${{ inputs.privacy }}
+          STUDIO_VIDEO: ${{ inputs.video }}
         run: |
           set -o pipefail
           if [ "${{ inputs.stage }}" = "all" ]; then
