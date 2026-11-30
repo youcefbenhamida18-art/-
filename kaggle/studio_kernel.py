@@ -259,27 +259,38 @@ def start_comfy():
 
 # ── 3. الصوت: piper ─────────────────────────────────────────────────────
 def stage_audio() -> Path | None:
-    if not (shutil.which("piper") or pip("piper-tts")):
-        note("piper", used=False, stage="audio", detail="تعذّر تثبيت piper-tts",
-             reason="فشل pip")
-        return None
+    # بعد pip قد يظهر الملف التنفيذي في مسار لم يُقرأ بعد في هذه العملية
+    if not shutil.which("piper"):
+        if not pip("piper-tts"):
+            note("piper", used=False, stage="audio",
+                 detail="تعذّر تثبيت piper-tts", reason="فشل pip")
+            return None
+        import sysconfig  # noqa: PLC0415
+
+        bin_dir = Path(sysconfig.get_path("scripts"))
+        if (bin_dir / "piper").exists():
+            os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+    piper_exe = shutil.which("piper") or "piper"
     voice_dir = TMP / "voices"
     base = ("https://huggingface.co/rhasspy/piper-voices/resolve/main/ar/ar_JO/"
             "kareem/medium/ar_JO-kareem-medium")
     model = voice_dir / "ar_JO-kareem-medium.onnx"
     if not model.exists():
-        if not (download(f"{base}.onnx", model) & download(f"{base}.onnx.json",
-                                                           model.with_suffix(".onnx.json"))):
-            note("piper", used=False, stage="audio", detail="تعذّر تنزيل النموذج العربي",
-                 reason="HuggingFace غير متاح")
+        # كل تنزيل منفصل: استخدام & داخل شرط كان يمنع الثاني عند فشل الأول
+        got_model = download(f"{base}.onnx", model)
+        got_config = download(f"{base}.onnx.json", model.with_suffix(".onnx.json"))
+        if not (got_model and got_config):
+            note("piper", used=False, stage="audio",
+                 detail=f"نموذج={'✓' if got_model else '✖'} "
+                        f"إعداد={'✓' if got_config else '✖'}",
+                 reason="HuggingFace غير متاح أو المسار تغيّر")
             return None
     wav = WORK / "audio" / "narration.wav"
     wav.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [shutil.which("piper") or "piper", "-m", str(model), "-f", str(wav), "--", NARRATION]
+    cmd = [piper_exe, "-m", str(model), "-f", str(wav), "--", NARRATION]
     if sh(cmd, check=False, timeout=600).returncode != 0:
-        sh([shutil.which("piper") or "piper", "--model", str(model),
-            "--output_file", str(wav)], check=False, timeout=600,
-           input=NARRATION)
+        sh([piper_exe, "--model", str(model), "--output_file", str(wav)],
+           check=False, timeout=600, input=NARRATION)
     if not wav.exists() or wav.stat().st_size < 1000:
         note("piper", used=False, stage="audio", detail="piper لم يُنتج ملفاً",
              reason="فشل التنفيذ")
@@ -359,7 +370,19 @@ def stage_lipsync(wav: Path | None) -> list[dict]:
 def stage_edit(shots: list[Path], wav: Path | None) -> Path | None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        note("ffmpeg", used=False, stage="edit", detail="غير موجود", reason="صورة Kaggle بلا ffmpeg")
+        # صور Kaggle عادةً بلا ffmpeg — نثبّته بدل الاستسلام
+        for candidate in ("/usr/bin/ffmpeg", "/opt/conda/bin/ffmpeg"):
+            if Path(candidate).exists():
+                ffmpeg = candidate
+                break
+        if not ffmpeg:
+            proc = sh(["apt-get", "install", "-y", "-qq", "ffmpeg"],
+                      check=False, timeout=900)
+            ffmpeg = shutil.which("ffmpeg")
+            log("ffmpeg_install", code=proc.returncode, found=bool(ffmpeg))
+    if not ffmpeg:
+        note("ffmpeg", used=False, stage="edit", detail="غير موجود وتعذّر تثبيته",
+             reason="apt-get ffmpeg فشل")
         return None
     OUT.mkdir(parents=True, exist_ok=True)
     clips: list[Path] = []
@@ -381,8 +404,14 @@ def stage_edit(shots: list[Path], wav: Path | None) -> Path | None:
     listing = OUT / "concat.txt"
     listing.write_text("".join(f"file '{c}'\n" for c in clips), encoding="utf-8")
     silent = OUT / "_silent.mp4"
-    sh([ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
-        "-c", "copy", str(silent)], timeout=1800)
+    # -c copy يرفض المقاطع ذات معدّل/بُعد مختلف؛ إعادة الترميز تدعم كل الحالات
+    proc = sh([ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i",
+               str(listing), "-c", "copy", str(silent)], check=False, timeout=1800)
+    if proc.returncode != 0 or not silent.exists():
+        log("concat_recopy", reason="المقاطع غير متوافقة — إعادة ترميز")
+        sh([ffmpeg, "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i",
+            str(listing), "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+            str(silent)], timeout=3600)
 
     episode = WORK / "episode.mp4"
     if wav:
@@ -403,8 +432,8 @@ def stage_edit(shots: list[Path], wav: Path | None) -> Path | None:
              detail=f"{graded['passed']}/{graded['total']} مقياساً · {audit['metrics'].get('saturation', 0):.2f} تشبّع")
         if not graded["ok"]:
             fixed = OUT / "graded.mp4"
-            sat = min(1.45, 1.0 + graded["checks"]["saturation"]["gap"] * 2)
-            con = min(1.30, 1.0 + graded["checks"]["contrast"]["gap"] * 2)
+            sat = min(1.45, 1.0 + (graded["checks"].get("saturation") or {}).get("gap", 0) * 2)
+            con = min(1.30, 1.0 + (graded["checks"].get("contrast") or {}).get("gap", 0) * 2)
             sh([ffmpeg, "-y", "-v", "error", "-i", str(episode), "-vf",
                 f"eq=saturation={sat:.2f}:contrast={con:.2f}",
                 "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
