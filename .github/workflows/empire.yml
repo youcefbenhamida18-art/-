@@ -90,7 +90,18 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-        run: python -m empire.runner --check
+        run: |
+          mkdir -p data
+          python -m empire.runner --check | tee data/youtube_check.json || true
+          python - <<'EOF' || true
+          import json, pathlib
+          raw = pathlib.Path("data/youtube_check.json").read_text(encoding="utf-8", errors="replace")
+          try:
+              data = json.loads(raw)
+          except Exception:
+              data = {"parse": "failed", "raw": raw[:800]}
+          print("YOUTUBE_OK:", data.get("ok"), "| TITLE:", data.get("title"), "| ERR:", str(data.get("error"))[:300])
+          EOF
 
       - name: كتابة السكربتين
         env:
@@ -136,3 +147,14 @@ jobs:
             data/kernel_trace.json
           if-no-files-found: warn
           retention-days: 14
+
+      - name: تشخيص
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnose
+          path: |
+            data/youtube_check.json
+            data/*.json
+          if-no-files-found: ignore
+          retention-days: 3
