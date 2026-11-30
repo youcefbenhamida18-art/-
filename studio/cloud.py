@@ -311,7 +311,9 @@ def clear_stale(slug: str = SLUG) -> dict:
 
 
 def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45,
-         queue_timeout: float = 20 * 60) -> dict:
+         queue_timeout: float | None = None) -> dict:
+    if queue_timeout is None:
+        queue_timeout = float(os.environ.get("KAGGLE_QUEUE_MINUTES", "45")) * 60
     """ينتظر النواة. إن ظلّت في الطابور مدة queue_timeout يُفشل صراحة بشرح السبب.
 
     الانتظار الصامت كان يعني خمس ساعات ثم فشل بلا سبب مفهوم.
@@ -347,6 +349,12 @@ def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45,
                     "failure": failure}
         if state == "queued":
             queued_since = queued_since or time.time()
+            waited = (time.time() - queued_since) / 60
+            if int(waited) and abs(int(waited) - int(getattr(wait, "_last_q", -1))) >= 5:
+                wait._last_q = int(waited)  # type: ignore[attr-defined]
+                print(f"  ⋯ في الطابور {int(waited)} دقيقة من "
+                      f"{int(queue_timeout / 60)} — أغلق تشغيل المتصفح لتتحرّر الجلسة",
+                      flush=True)
             if time.time() - queued_since > queue_timeout:
                 return {"status": "queued_timeout", "ok": False, "seconds": elapsed,
                         "hint": QUEUE_HINT,
