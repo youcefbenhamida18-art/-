@@ -772,3 +772,24 @@ def test_empty_model_list_is_reported_as_a_problem():
                    "inputs": {"unet_name": "x.safetensors", "weight_dtype": "default"}}}
     problems = comfy.validate(graph, info)
     assert problems and "فارغة" in problems[0]
+
+
+def test_comfy_save_renames_by_content_not_extension():
+    """ملف فيديو باسم .webp جعل ffmpeg يفشل بعد 9 دقائق رندر."""
+    from studio.bus import comfy
+    import tempfile
+    d = Path(tempfile.mkdtemp())
+    cases = {"a.webp": (b"RIFF\x00\x00\x00\x00WEBPVP8 ", ".webp"),
+             "b.webp": (b"\x00\x00\x00\x20ftypmp42", ".mp4"),
+             "c.png": (b"\x89PNG\r\n\x1a\n", ".png")}
+    for name, (head, expected) in cases.items():
+        p = d / name
+        p.write_bytes(head + b"\x00" * 40)
+        assert comfy._suffix_for(p) == expected, name
+
+
+def test_edit_stage_never_dies_on_one_bad_clip():
+    src = Path("kaggle/studio_kernel.py").read_text(encoding="utf-8")
+    body = src[src.index("def stage_edit"):src.index("    listing = OUT")]
+    assert "clip_skipped" in body
+    assert "continue" in body

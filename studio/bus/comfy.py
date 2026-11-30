@@ -60,7 +60,7 @@ def wan_t2v(prompt: str, *, width=832, height=480, frames=49, steps=30, seed=42,
                          "sampler_name": "uni_pc", "scheduler": "simple", "denoise": 1.0}},
         "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
         "9": {"class_type": "SaveAnimatedWEBP",
-              "inputs": {"images": ["8", 0], "filename_prefix": "studio/wan", "fps": 16,
+              "inputs": {"images": ["8", 0], "filename_prefix": "studio/wan_", "fps": 16,
                          "lossless": False, "quality": 92, "method": "default"}},
     }
 
@@ -101,7 +101,7 @@ def animatediff_ipadapter(prompt: str, *, character_image: str, frames=16, seed=
         "10": {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": ["1", 2]}},
         "11": {"class_type": "VHS_VideoCombine",
                "inputs": {"images": ["10", 0], "frame_rate": fps, "loop_count": 0,
-                          "filename_prefix": "studio/adiff", "format": "video/h264-mp4",
+                          "filename_prefix": "studio/adiff_", "format": "video/h264-mp4",
                           "pingpong": False, "save_output": True}},
     }
 
@@ -156,7 +156,7 @@ def ltx_i2v(prompt: str, image_name: str, *, width=768, height=512, frames=97, s
                          "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
         "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["1", 2]}},
         "9": {"class_type": "SaveAnimatedWEBP",
-              "inputs": {"images": ["8", 0], "filename_prefix": "studio/ltx", "fps": 25,
+              "inputs": {"images": ["8", 0], "filename_prefix": "studio/ltx_", "fps": 25,
                          "lossless": False, "quality": 90, "method": "default"}},
     }
 
@@ -341,11 +341,33 @@ def download(item: dict) -> bytes:
         return r.read()
 
 
+def _suffix_for(path: Path) -> str:
+    """الامتداد من البايتات الأولى — لا من اسم الملف."""
+    head = path.read_bytes()[:32]
+    if head[4:8] == b"ftyp":
+        return ".mp4"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if head[:3] == b"GIF":
+        return ".gif"
+    return path.suffix or ".bin"
+
+
 def save(result: dict, dest: Path) -> list[Path]:
+    """يحفظ المخرجات، ويعيد تسميتها بامتداد صحيح حسب نوع الملف الفعلي.
+
+    ComfyUI يعيد .webp أو .mp4 حسب عقدة الحفظ. تمرير ملف فيديو باسم .webp
+    كان يجعل ffmpeg يفشل بـ«invalid TIFF header» بعد 9 دقائق رندر.
+    """
     dest.mkdir(parents=True, exist_ok=True)
     saved = []
     for item in result.get("files", []):
-        target = dest / item["filename"]
-        target.write_bytes(download(item))
+        raw = dest / item["filename"]
+        raw.write_bytes(download(item))
+        target = dest / (Path(item["filename"]).stem + _suffix_for(raw))
+        if target != raw:
+            raw.replace(target)
         saved.append(target)
     return saved
