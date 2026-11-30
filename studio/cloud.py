@@ -199,7 +199,7 @@ def push(slug: str = SLUG) -> dict:
     return {"pushed": f"{username}/{slug}", "gpu": True, "auth": info["method"]}
 
 
-def wait(slug: str = SLUG, *, timeout: float = 3 * 3600, poll: float = 45) -> dict:
+def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45) -> dict:
     obj = api()
     username = creds_info()["username"]
     ref = f"{username}/{slug}"
