@@ -47,7 +47,7 @@ def _kaggle_ready() -> list[str]:
 
 REQUIRES = {
     "status": ([], "حالة نواة Kaggle فقط — لا تدفع شيئاً"),
-    "fetch": (["kaggle"], "سحب ناتج نواة انتهت"),
+    "fetch": ([], "سحب ناتج نواة انتهت — يستخدم kaggle-api مباشرة"),
     "story": (["crewai"], "وكلاء يكتبون السيناريو (يعملون بلا GPU مع نموذج سحابي)"),
     # الرندر يقبل أحد مسارين: ComfyUI محلياً، أو نواة Kaggle T4 بنفس الكود
     "render": (["comfyui|kaggle"], "ComfyUI على GPU — محلياً أو على T4 في Kaggle"),
