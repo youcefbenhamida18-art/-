@@ -137,11 +137,13 @@ jobs:
           STUDIO_VIDEO: ${{ inputs.video }}
           STUDIO_PRIVACY: ${{ inputs.privacy }}
         run: |
-          set -o pipefail
+          # tee يُظهر السجل لحظياً ويحفظه للأرتيفاكت — لا انتظار أعمى
           if [ "${{ inputs.stage }}" = "all" ]; then
-            python -m studio.orchestrator --run 2>&1 | tee studio_run.log
+            python -u -m studio.orchestrator --run 2>&1 | tee studio_run.log
+            exit ${PIPESTATUS[0]}
           else
-            python -m studio.orchestrator --stage "${{ inputs.stage }}" 2>&1 | tee studio_run.log
+            python -u -m studio.orchestrator --stage "${{ inputs.stage }}" 2>&1 | tee studio_run.log
+            exit ${PIPESTATUS[0]}
           fi
 
       - name: سبب التوقف (مرئي على صفحة التشغيل)
@@ -157,12 +159,23 @@ jobs:
               print("::error title=توقف الخط::راجع السجل")
           PY
 
+      - name: اطبع آخر السجل في الملخص
+        if: ${{ always() }}
+        run: python -m studio.logtail --lines 50
+
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
           name: studio-${{ inputs.stage }}-${{ github.run_id }}
           path: |
-            data/
+            data/kernel_trace.json
+            data/kaggle_logs/
+            data/failure_report.txt
+            data/diagnose.json
+            data/secret_check.json
+            data/renders/
+            data/renders/**
+            data/*.mp4
             studio_run.log
           if-no-files-found: warn
           retention-days: 14

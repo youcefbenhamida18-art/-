@@ -250,6 +250,37 @@ def run(stages: list[str] | None = None, ctx: dict | None = None) -> list[StageR
     return results
 
 
+def failure_report(results: list[StageResult]) -> str:
+    """يبني سبباً مقروءاً من نتيجة المرحلة، ويضمّ سجلّات Kaggle إن وُجدت."""
+    lines = []
+    for res in results:
+        if res.ok:
+            continue
+        lines.append(f"المرحلة {res.stage}: {res.detail}")
+        if res.blocked_by:
+            lines.append("الأدوات المسؤولة: " + ", ".join(res.blocked_by))
+    out = ROOT / "data" / "kaggle_out"
+    for name in ("kernel_trace.json",):
+        for path in sorted(out.rglob(name)) if out.exists() else []:
+            try:
+                steps = json.loads(path.read_text(encoding="utf-8"))
+                bad = [s for s in steps if "fail" in s["step"] or s["step"] in
+                       ("comfy_died", "comfy_timeout", "command_failed")]
+                if bad:
+                    lines.append("آخر خطوة ساقطة في نواة Kaggle: " +
+                                 json.dumps(bad[-1], ensure_ascii=False)[:900])
+                else:
+                    lines.append("آخر خطوات النواة: " +
+                                 json.dumps(steps[-3:], ensure_ascii=False)[:900])
+            except Exception as exc:  # noqa: BLE001
+                lines.append(f"تعذّر قراءة {path.name}: {exc}")
+    for log in (ROOT / "data" / "kaggle_logs").rglob("*.log") if (ROOT / "data" / "kaggle_logs").exists() else []:
+        text = log.read_text(errors="replace").strip()
+        if text:
+            lines.append(f"سجل {log.name}: " + text[-700:])
+    return " | ".join(lines)[:1800] or "فشل بلا سبب مسجّل"
+
+
 def main(argv: list[str] | None = None) -> int:
     import sys
 
@@ -263,7 +294,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     stages = [argv[argv.index("--stage") + 1]] if "--stage" in argv else None
     results = run(stages)
-    return 0 if all(r.ok for r in results) else 3
+    ok = all(r.ok for r in results)
+    if not ok:
+        report = failure_report(results)
+        print(f"::error title=سبب التوقف::{report}")
+        (ROOT / "data").mkdir(exist_ok=True)
+        (ROOT / "data" / "failure_report.txt").write_text(report, encoding="utf-8")
+    return 0 if ok else 3
 
 
 if __name__ == "__main__":
