@@ -454,3 +454,40 @@ def test_kernel_file_compiles():
     import ast
 
     ast.parse(cloud.KERNEL.read_text(encoding="utf-8"))
+
+
+# ── رؤية الفشل ───────────────────────────────────────────────────────────
+def test_failure_report_quotes_kernel_trace(tmp_path, monkeypatch):
+    """فشل النواة يجب أن يُقرأ من التتبع، لا أن يُقال «راجع السجل»."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data" / "kaggle_out").mkdir(parents=True)
+    (tmp_path / "data" / "kaggle_out" / "kernel_trace.json").write_text(json.dumps([
+        {"step": "kernel_start"}, {"step": "environment", "gpu": None},
+        {"step": "command_failed", "cmd": "git", "code": 128, "tail": "repository not found"},
+    ]))
+    monkeypatch.setattr(orchestrator, "ROOT", tmp_path)
+    report = orchestrator.failure_report(
+        [orchestrator.StageResult("render", False, "Kaggle: error", blocked_by=["kaggle"])])
+    assert "command_failed" in report
+    assert "repository not found" in report
+
+
+def test_logtail_shows_trace_and_render_outputs(tmp_path, monkeypatch):
+    from studio import logtail
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "kernel_trace.json").write_text(json.dumps(
+        [{"step": "comfy_ready", "seconds": 12}]))
+    (tmp_path / "data" / "renders").mkdir()
+    (tmp_path / "data" / "renders" / "a.mp4").write_bytes(b"x" * 2048)
+    data = logtail.collect()
+    assert data["trace"] and data["renders"]
+    md = logtail.render(data)
+    assert "comfy_ready" in md and "a.mp4" in md
+
+
+def test_workflow_always_shows_the_log():
+    text = Path(".github/workflows/studio.yml").read_text(encoding="utf-8")
+    assert "studio.logtail" in text
+    assert "PIPESTATUS" in text, "رمز خروج المرحلة يجب ألا يُبتلع بـtee"
