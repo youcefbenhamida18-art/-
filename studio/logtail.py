@@ -30,6 +30,28 @@ def active_kernels_text() -> str:
     return "\n".join(lines)
 
 
+def kaggle_status_text() -> str:
+    """ملخص حالة Kaggle كتعليقات مرئية داخل التشغيل."""
+    path = Path("data/kaggle_status.json")
+    if not path.exists():
+        return ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return ""
+    lines = []
+    for key, value in data.items():
+        if key == "active" or str(key).startswith("_"):
+            continue
+        lines.append(f"{key}={value}")
+    print("::notice title=حالة Kaggle::" + " | ".join(lines)[:900], flush=True)
+    for item in data.get("active") or []:
+        if isinstance(item, dict) and item.get("ref"):
+            print(f"::notice title=نواة نشِطة::{item['ref']} = {item.get('state')}",
+                  flush=True)
+    return "\n".join([f"- `{k}`: {v}" for k, v in (json.loads(path.read_text(encoding='utf-8')).items()) if k != "active"])
+
+
 def collect(lines: int = 50) -> dict:
     out: dict = {"log": [], "trace": [], "failure": None, "renders": [],
                  "active": active_kernels_text()}
@@ -56,6 +78,9 @@ def render(data: dict) -> str:
     md = ["## آخر ما جرى", ""]
     if data.get("active"):
         md += [data["active"]]
+    status_md = kaggle_status_text()
+    if status_md:
+        md += ["### حالة نواة Kaggle", status_md, ""]
     if data["failure"]:
         md += ["### سبب التوقف", "```", data["failure"], "```", ""]
     if data["trace"]:
