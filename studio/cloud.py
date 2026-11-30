@@ -254,9 +254,38 @@ def norm_state(raw) -> str:
 
 
 QUEUE_HINT = (
-    "النواة في طابور Kaggle ولم تبدأ. السبب المعتاد: نواة أخرى تحجز جلسة T4×2 — "
-    "Kaggle يمنح جلسة GPU واحدة لكل مستخدم. أوقف أي نواة نشِطة من Kaggle → "
-    "Your Work → النواة → ⋯ → Stop، ثم أعد التشغيل.")
+    "النواة بقيت في طابور Kaggle. Kaggle يمنح جلسة T4 واحدة لكل مستخدم: "
+    "إن كان تشغيل يدوي مفتوحاً في المتصفح (Run All) فلن تبدأ نواتنا. "
+    "الحل: أغلق التشغيل اليدوي من Kaggle → ⋯ → Stop، أو أعد تشغيل الـworkflow "
+    "وهو يلغي النوى النشِطة تلقائياً.")
+
+
+def active_kernels() -> list[dict]:
+    """كل نوى الحساب النشِطة — لأن Kaggle يمنح جلسة GPU واحدة لكل مستخدم.
+
+    نواة واحدة تعمل في المتصفح تكفي لتجميد طابورنا إلى الأبد.
+    """
+    found: list[dict] = []
+    page = 1
+    while page <= 5:
+        try:
+            listing = api().kernels_list(mine=True, page=page, page_size=50)
+        except BaseException as exc:  # noqa: BLE001
+            return found + [{"error": f"{type(exc).__name__}: {exc}"[:160]}]
+        items = listing if isinstance(listing, list) else getattr(listing, "kernels", [])
+        if not items:
+            break
+        for item in items:
+            ref = getattr(item, "ref", None) or f"{getattr(item, 'author', '')}/" \
+                f"{getattr(item, 'slug', '')}"
+            try:
+                state = norm_state(api().kernels_status(ref))
+            except BaseException as exc:  # noqa: BLE001
+                state = f"unknown({type(exc).__name__})"
+            if state in ("running", "queued"):
+                found.append({"ref": ref, "state": state})
+        page += 1
+    return found
 
 
 def clear_stale(slug: str = SLUG) -> dict:
@@ -264,22 +293,21 @@ def clear_stale(slug: str = SLUG) -> dict:
 
     بدونها: 5 ساعات انتظار في الطابور ثم فشل، وقد فعلاً حدث.
     """
-    ref = f"{creds_info()['username']}/{slug}"
-    try:
-        status = api().kernels_status(ref)
-    except BaseException as exc:  # noqa: BLE001
-        return {"known": False, "note": f"{type(exc).__name__}: {exc}"[:120]}
-    state = norm_state(status)
-    if state in ("running", "queued"):
+    busy = active_kernels()
+    errors = [b["error"] for b in busy if b.get("error")]
+    busy = [b for b in busy if not b.get("error")]
+    cancelled = []
+    for entry in busy:
         try:
-            api().kernels_cancel(ref)
-            print(f"  ⌫ أُلغيت نواة سابقة كانت «{state}» — كانت ستأخذ مكان الجلسة",
+            api().kernels_cancel(entry["ref"])
+            cancelled.append(entry)
+            print(f"  ⌫ أُلغي {entry['ref']} — كان «{entry['state']}» ويحجز جلسة الـGPU",
                   flush=True)
-            return {"known": True, "previous": state, "cancelled": True}
         except BaseException as exc:  # noqa: BLE001
-            return {"known": True, "previous": state, "cancelled": False,
-                    "note": f"{type(exc).__name__}: {exc}"[:120]}
-    return {"known": True, "previous": state, "cancelled": False}
+            errors.append(f"{entry['ref']}: {type(exc).__name__}: {exc}"[:120])
+    if not busy:
+        print("  ✓ لا نواة نشِطة تحجز الجلسة", flush=True)
+    return {"busy": busy, "cancelled": bool(cancelled), "errors": errors}
 
 
 def wait(slug: str = SLUG, *, timeout: float = 5 * 3600, poll: float = 45,
@@ -348,7 +376,7 @@ def kernel_logs(slug: str = SLUG, *, lines: int = 40) -> str:
     try:
         api().kernels_output(f"{creds_info()['username']}/{slug}",
                              path=str(ROOT / "data" / "kaggle_logs"),
-                             file_pattern="*.log", force=True, quiet=True)
+                             force=True, quiet=True)
         logs = sorted((ROOT / "data" / "kaggle_logs").rglob("*.log"))
         text = "\n".join(f"--- {p.name} ---\n" + p.read_text(errors="replace")[-4000:]
                          for p in logs[-3:])
