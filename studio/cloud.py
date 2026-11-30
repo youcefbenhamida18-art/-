@@ -53,6 +53,23 @@ def api():
     return obj
 
 
+def check_auth() -> dict:
+    """مصادقة Kaggle الحقيقية: كتابة التوكن ثم api.authenticate() ثم قائمة نوايّ."""
+    info = write_credentials()
+    if not info["written"]:
+        return {"ok": False, "step": "credentials", **info}
+    try:
+        obj = api()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "step": "authenticate", "error": str(exc)[:300], **info}
+    # الملاحظة: نطلب قائمة نوايانا فقط للتأكد أن التوكن مقبول
+    try:
+        mine = obj.kernels_list(mine=True, page=1)
+        return {"ok": True, "step": "authenticated", "kernels_found": len(mine or []), **info}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "step": "kernels_list", "error": str(exc)[:300], **info}
+
+
 def metadata(username: str, slug: str = SLUG) -> dict:
     """kernel-metadata.json — GPU مفعّل، إنترنت مفعّل (لتنزيل الأوزان)."""
     return {
@@ -126,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
     if "--credentials" in argv:
         print(json.dumps(write_credentials(), ensure_ascii=False, indent=2))
         return 0
+    if "--check" in argv:
+        result = check_auth()
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result.get("ok") else 3
     if "--push" in argv:
         print(json.dumps(push(), ensure_ascii=False, indent=2))
         return 0
