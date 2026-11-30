@@ -163,6 +163,10 @@ def check() -> dict:
         return {"ok": True, **info}
     except PublishError as exc:
         return {"ok": False, "error": str(exc)[:500]}
+    except Exception as exc:  # noqa: BLE001
+        # أي استثناء غير متوقّع كان يترك ملف الفحص فارغاً فيبدو الغموض كأنه نجاح
+        return {"ok": False,
+                "error": f"{type(exc).__name__}: {exc}"[:500]}
 
 
 if __name__ == "__main__":

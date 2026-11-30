@@ -99,7 +99,8 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: |
           mkdir -p data
-          python -m empire.runner --check > data/youtube_check.json 2>/dev/null || true
+          python -m empire.runner --check > data/youtube_check.json 2> data/youtube_check.err || true
+          head -c 400 data/youtube_check.err || true
           python - <<'EOF' || true
           import json, pathlib
           p = pathlib.Path("data/youtube_check.json")
