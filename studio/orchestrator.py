@@ -33,9 +33,22 @@ class StageResult:
     seconds: float = 0.0
 
 
+def _kaggle_ready() -> list[str]:
+    """بديل حقيقي للرندر المحلي: نواة T4 على Kaggle. ليست بديلاً «مكتوباً بيدي»،
+    بل نفس ComfyUI ونفس الرسوم، تُنفَّذ على عتاد Kaggle."""
+    missing = []
+    for name in ("KAGGLE_USERNAME", "KAGGLE_API_TOKEN"):
+        if not (os.environ.get(name) or "").strip():
+            missing.append(f"{name} غير مضبوط")
+    if not tools.check(tools.BY_KEY["kaggle_docker"])["available"]:
+        missing.append("حزمة kaggle غير مثبّتة")
+    return missing
+
+
 REQUIRES = {
     "story": (["crewai"], "وكلاء يكتبون السيناريو (يعملون بلا GPU مع نموذج سحابي)"),
-    "render": (["comfyui"], "ComfyUI يشغّل عقود Wan/AnimateDiff/IP-Adapter — لا رندر بدونه"),
+    # الرندر يقبل أحد مسارين: ComfyUI محلياً، أو نواة Kaggle T4 بنفس الكود
+    "render": (["comfyui|kaggle"], "ComfyUI على GPU — محلياً أو على T4 في Kaggle"),
     "audio": (["piper"], "تعليق صوتي حقيقي من piper"),
     "lipsync": (["rhubarb"], "بيانات حركة الفم من الصوت الفعلي"),
     "edit": (["ffmpeg"], "الدمج والقص والـmux — ffmpeg وحده"),
@@ -43,10 +56,24 @@ REQUIRES = {
 }
 
 
+def blocked_by(keys: list[str]) -> list[str]:
+    """يفهم «أ|ب»: يكفي أن ينجح أحد المسارين."""
+    if len(keys) == 1 and "|" in keys[0]:
+        first, second = keys[0].split("|", 1)
+        problems_first = tools.ensure([first])
+        problems_second = (_kaggle_ready() if second == "kaggle"
+                           else tools.ensure([second]))
+        if not problems_first or not problems_second:
+            return []
+        return ([f"محلياً: {p}" for p in problems_first]
+                + [f"سحابياً: {p}" for p in problems_second])
+    return tools.ensure(keys)
+
+
 def plan() -> list[dict]:
     rows = []
     for stage, (keys, why) in REQUIRES.items():
-        blocked = tools.ensure(keys)
+        blocked = blocked_by(keys)
         rows.append({"stage": stage, "needs": keys, "why": why,
                      "ready": not blocked, "blocked_by": blocked})
     return rows
@@ -185,7 +212,7 @@ def run_stage(stage: str, ctx: dict) -> StageResult:
     if stage not in REQUIRES:
         return StageResult(stage, False, f"مرحلة غير معروفة: {stage}")
     keys, why = REQUIRES[stage]
-    blocked = tools.ensure(keys)
+    blocked = blocked_by(keys)
     if blocked:
         return StageResult(stage, False, f"مرفوضة ({why}):\n  " + "\n  ".join(blocked),
                            blocked_by=keys)

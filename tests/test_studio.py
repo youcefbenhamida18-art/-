@@ -416,3 +416,18 @@ def test_inactive_token_hint_says_generate_a_new_one():
     src = Path("studio/cloud.py").read_text(encoding="utf-8")
     assert "introspect_inactive" in src
     assert "غير نشط" in src and "إعدادات Kaggle" in src
+
+
+def test_render_accepts_kaggle_as_a_real_alternative(monkeypatch):
+    """الفشل الحقيقي: المنسّق رفض render لأن ComfyUI غير محلي، مع أن Kaggle جاهز."""
+    monkeypatch.setenv("KAGGLE_USERNAME", "someone")
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "KGAT_" + "x" * 32)
+    assert orchestrator.blocked_by(["comfyui|kaggle"]) == []
+
+
+def test_render_reports_both_paths_when_none_is_ready(monkeypatch):
+    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
+    problems = orchestrator.blocked_by(["comfyui|kaggle"])
+    assert any(p.startswith("محلياً") for p in problems)
+    assert any(p.startswith("سحابياً") for p in problems)
