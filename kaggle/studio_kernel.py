@@ -35,16 +35,48 @@ OUT = WORK / "renders"
 EVIDENCE: list[dict] = []
 TRACE: list[dict] = []
 
-SHOTS = json.loads(os.environ.get("STUDIO_SHOTS", "[]") or "[]") or [
-    {"code": "SH001",
-     "prompt": "two swordsmen face off in falling snow at night, anime, dramatic rim "
-               "lighting, dynamic camera, ultra detailed, cinematic composition"}
+# مشهد 20 ثانية: سبع لقطات مترابطة، نفس الشخصية والإضاءة في كل لقطة،
+# بإيقاع قتال Demon Slayer (واسع ← قريب ← تصادم ← قطع ← أثر).
+# 7 × 49 إطاراً @16fps = 21.4 ثانية.
+_CHAR = ("Kamado Tanjiro, dark red-black hair, hanafuda earrings, green-black checkered "
+         "haori, nichirin sword with water effects")
+_STYLE = ("ufotable anime style, cel shaded, dramatic rim lighting, volumetric light "
+          "rays, cinematic composition, ultra detailed, high saturation")
+NEG = ("realistic photo, 3d render, blurry, low quality, static frame, watermark, text, "
+       "extra limbs, deformed hands, washed out colors")
+
+DEFAULT_SHOTS = [
+    {"code": "SH01", "seed": 101,
+     "prompt": f"wide establishing shot, moonlit snow-covered forest at night, {_CHAR} "
+               f"standing still, breath visible, {_STYLE}"},
+    {"code": "SH02", "seed": 102,
+     "prompt": f"close-up of {_CHAR}, eyes reflecting blue light, snow falling slowly "
+               f"past his face, determined expression, {_STYLE}"},
+    {"code": "SH03", "seed": 103,
+     "prompt": f"{_CHAR} draws the nichirin sword in one motion, water breathing "
+               f"technique swirling around the blade, snow scattering, "
+               f"dynamic camera, {_STYLE}"},
+    {"code": "SH04", "seed": 104,
+     "prompt": f"two swords clash in mid air over snow, sparks and blue light burst, "
+               f"motion blur on the blades, {_CHAR}, {_STYLE}"},
+    {"code": "SH05", "seed": 105,
+     "prompt": f"quick slash, blue water dragon trail cuts through the night air, "
+               f"snow carved apart, {_CHAR} mid swing, {_STYLE}"},
+    {"code": "SH06", "seed": 106,
+     "prompt": f"aftermath, {_CHAR} lands in the snow, sword lowered, dust and snow "
+               f"settling in the moonlight, {_STYLE}"},
+    {"code": "SH07", "seed": 107,
+     "prompt": f"wide shot from behind, {_CHAR} walking away through falling snow "
+               f"toward a glowing red moon, {_STYLE}"},
 ]
+
+SHOTS = json.loads(os.environ.get("STUDIO_SHOTS", "[]") or "[]") or DEFAULT_SHOTS
 NARRATION = os.environ.get(
     "STUDIO_NARRATION",
-    "في ليلة القمر الثلجي، يلتقي سيفان لا يعرفان الرحمة. الظلام يحتفظ بأنفاسهما.")
+    "في ليلة القمر الأحمر، يقف تانجيرو وحده في ثلج لا ينتهي. "
+    "نَفَسُ الماء يتجمّد على حده، والسيف يذكر كل من سقط قبله.")
 FRAMES = int(os.environ.get("FRAMES", "49"))
-STEPS = int(os.environ.get("STEPS", "25"))
+STEPS = int(os.environ.get("STEPS", "30"))
 WIDTH = int(os.environ.get("WIDTH", "832"))
 HEIGHT = int(os.environ.get("HEIGHT", "480"))
 UPSCALE = os.environ.get("UPSCALE", "0") == "1"
@@ -241,10 +273,15 @@ def stage_render() -> list[Path]:
         log("server_probe_failed", error=f"{type(exc).__name__}: {exc}"[:200])
     saved: list[Path] = []
     try:
+        probe = comfy.object_info()
+        have_vhs = "VHS_VideoCombine" in probe
+        log("sink_choice", vhs=have_vhs,
+            reason="mp4 مباشرة" if have_vhs else "SaveAnimatedWEBP احتياطاً")
         for shot in SHOTS:
             log("render_start", code=shot["code"])
-            graph = comfy.wan_t2v(shot["prompt"], width=WIDTH, height=HEIGHT,
-                                  frames=FRAMES, steps=STEPS, seed=int(shot.get("seed", 42)))
+            make = comfy.wan_t2v if have_vhs else comfy.wan_t2v_webp
+            graph = make(shot["prompt"], width=WIDTH, height=HEIGHT,
+                         frames=FRAMES, steps=STEPS, seed=int(shot.get("seed", 42)))
             info = comfy.object_info()
             graph, fixed = comfy.repair(graph, info)
             for line in fixed:
@@ -390,6 +427,34 @@ def stage_lipsync(wav: Path | None) -> list[dict]:
     return visemes
 
 
+def _extract_webp(path: Path, dest: Path) -> int:
+    """يفكّ WebP/GIF المتحرك بإطاراته — ffmpeg 9 يرفض webp المتحرك.
+
+    يعيد عدد الإطارات المستخرجة (0 إن فشل).
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+    for old in dest.glob("*.png"):
+        old.unlink()
+    try:
+        from PIL import Image  # noqa: PLC0415
+
+        with Image.open(path) as im:
+            count = 0
+            while True:
+                im.convert("RGB").save(dest / f"f_{count:04d}.png")
+                count += 1
+                try:
+                    im.seek(im.tell() + 1)
+                except EOFError:
+                    break
+            log("webp_frames", file=path.name, frames=count)
+            return count
+    except BaseException as exc:  # noqa: BLE001
+        log("webp_extract_failed", file=path.name,
+            error=f"{type(exc).__name__}: {exc}"[:200])
+        return 0
+
+
 # ── 5. المونتاج: ffmpeg (+ محاولة Real-ESRGAN وvideo2x) ──────────────────
 def stage_edit(shots: list[Path], wav: Path | None) -> Path | None:
     ffmpeg = shutil.which("ffmpeg")
@@ -415,6 +480,17 @@ def stage_edit(shots: list[Path], wav: Path | None) -> Path | None:
         if shot.suffix.lower() in (".mp4", ".mkv", ".mov"):
             shutil.copy(shot, target)          # فيديو جاهز — لا إعادة ترميز
         elif shot.suffix.lower() in (".webp", ".gif", ".png", ".jpg"):
+            if shot.suffix.lower() in (".webp", ".gif"):
+                frames_dir = OUT / f"clip_{index:02d}_frames"
+                count = _extract_webp(shot, frames_dir)
+                if count:
+                    proc = sh([ffmpeg, "-y", "-v", "error", "-framerate", "16",
+                               "-i", str(frames_dir / "f_%04d.png"), "-c:v", "libx264",
+                               "-crf", "18", "-pix_fmt", "yuv420p", str(target)],
+                              check=False, timeout=1800)
+                    if proc.returncode == 0 and target.exists():
+                        clips.append(target)
+                        continue
             proc = sh([ffmpeg, "-y", "-v", "error", "-i", str(shot),
                        "-vf", "fps=16,scale=trunc(iw/2)*2:trunc(ih/2)*2",
                        "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",

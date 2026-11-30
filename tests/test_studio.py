@@ -793,3 +793,35 @@ def test_edit_stage_never_dies_on_one_bad_clip():
     body = src[src.index("def stage_edit"):src.index("    listing = OUT")]
     assert "clip_skipped" in body
     assert "continue" in body
+
+
+# ── 20 ثانية: مشهد مركّب لا لقطة واحدة ───────────────────────────────────
+def test_default_shots_make_a_twenty_second_scene():
+    """لقطة واحدة = 3 ثوان. المطلوب مشهد 20 ثانية من لقطات مترابطة."""
+    import types
+    src = cloud.KERNEL.read_text(encoding="utf-8").replace(
+        'if __name__ == "__main__":\n    raise SystemExit(main())', '')
+    module = types.ModuleType("k")
+    module.__file__ = "k"
+    exec(compile(src, "k", "exec"), module.__dict__)
+    total = len(module.SHOTS) * module.FRAMES / 16
+    assert total >= 20, f"المشهد {total:.1f} ثانية فقط"
+    # نفس الشخصية والأسلوب في كل لقطة: الشخصية مذكورة صراحةً
+    assert all("Tanjiro" in s["prompt"] for s in module.SHOTS)
+    assert all("ufotable" in s["prompt"] for s in module.SHOTS)
+    assert len({s["seed"] for s in module.SHOTS}) == len(module.SHOTS)
+
+
+def test_render_asks_for_mp4_directly():
+    """ffmpeg لا يقرأ WebP الذي يكتبه ComfyUI — نطلب mp4 من البداية."""
+    from studio.bus import comfy
+    graph = comfy.wan_t2v("x")
+    assert graph["9"]["class_type"] == "VHS_VideoCombine"
+    assert graph["9"]["inputs"]["format"] == "video/h264-mp4"
+
+
+def test_animated_webp_is_decoded_with_pillow():
+    """الحل الاحتياطي عندما يرفض ffmpeg ملف ComfyUI."""
+    src = cloud.KERNEL.read_text(encoding="utf-8")
+    assert "def _extract_webp" in src
+    assert "from PIL import Image" in src

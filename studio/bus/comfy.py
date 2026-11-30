@@ -42,7 +42,7 @@ NEGATIVE_ANIME = ("blurry, low quality, watermark, text, signature, extra limbs,
 # ---------------------------------------------------------------------------
 # Wan 2.1 / 2.2 — T2V
 # ---------------------------------------------------------------------------
-def wan_t2v(prompt: str, *, width=832, height=480, frames=49, steps=30, seed=42,
+def wan_t2v(prompt: str, *, width=832, height=480, frames=49, steps=30, seed=42, fps=16,
             ckpt="wan2.1_t2v_1.3B_fp16.safetensors",
             clip="umt5_xxl_fp8_e4m3fn_scaled.safetensors",
             vae="wan_2.1_vae.safetensors", negative=NEGATIVE_ANIME) -> dict:
@@ -59,9 +59,10 @@ def wan_t2v(prompt: str, *, width=832, height=480, frames=49, steps=30, seed=42,
                          "latent_image": ["6", 0], "seed": seed, "steps": steps, "cfg": 5.0,
                          "sampler_name": "uni_pc", "scheduler": "simple", "denoise": 1.0}},
         "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": ["3", 0]}},
-        "9": {"class_type": "SaveAnimatedWEBP",
-              "inputs": {"images": ["8", 0], "filename_prefix": "studio/wan_", "fps": 16,
-                         "lossless": False, "quality": 92, "method": "default"}},
+        "9": {"class_type": "VHS_VideoCombine",
+              "inputs": {"images": ["8", 0], "frame_rate": fps, "loop_count": 0,
+                         "filename_prefix": "studio/wan_", "format": "video/h264-mp4",
+                         "pingpong": False, "save_output": True}},
     }
 
 
@@ -161,8 +162,21 @@ def ltx_i2v(prompt: str, image_name: str, *, width=768, height=512, frames=97, s
     }
 
 
+def wan_t2v_webp(prompt: str, *, width=832, height=480, frames=49, steps=30,
+                 seed=42) -> dict:
+    """نفس الرسم لكن بـSaveAnimatedWEBP — يُستخدم فقط إن غاب VHS."""
+    graph = wan_t2v(prompt, width=width, height=height, frames=frames, steps=steps,
+                    seed=seed)
+    graph["9"] = {"class_type": "SaveAnimatedWEBP",
+                  "inputs": {"images": ["8", 0], "filename_prefix": "studio/wan_",
+                             "fps": 16, "lossless": False, "quality": 92,
+                             "method": "default"}}
+    return graph
+
+
 GRAPHS = {
     "wan_t2v": wan_t2v,
+    "wan_t2v_webp": wan_t2v_webp,
     "animatediff_ipadapter": animatediff_ipadapter,
     "controlnet_pose": controlnet_pose,
     "ltx_i2v": ltx_i2v,
@@ -170,7 +184,7 @@ GRAPHS = {
 
 REQUIRED = {
     "wan_t2v": ("UNETLoader", "CLIPLoader", "VAELoader", "CLIPTextEncode", "KSampler",
-                "VAEDecode", "SaveAnimatedWEBP"),
+                "VAEDecode", "VHS_VideoCombine"),
     "animatediff_ipadapter": ("ADE_AnimateDiffLoaderGen1", "IPAdapterUnifiedLoader", "IPAdapter",
                               "CheckpointLoaderSimple", "VHS_VideoCombine"),
     "controlnet_pose": ("ControlNetLoader", "ControlNetApplyAdvanced", "SaveImage"),
