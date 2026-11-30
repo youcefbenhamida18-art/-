@@ -173,7 +173,13 @@ def _render(ctx: dict) -> StageResult:
                 parts.append("آخر خطوة: " + json.dumps(
                     (bad[-1] if bad else tr["steps"][-1]), ensure_ascii=False)[:700])
             return StageResult("render", False, "\n  ".join(parts))
-        return StageResult("render", True, f"Kaggle T4: {len(res['files'])} ملف", res["files"])
+        episode = res.get("episode")
+        detail = f"Kaggle T4: {len(res['files'])} ملف"
+        if episode:
+            detail += f" · الحلقة: {Path(episode).name} " \
+                      f"({Path(episode).stat().st_size / 1e6:.1f}MB)"
+        return StageResult("render", True, detail,
+                           [episode] if episode else res["files"])
 
     out_dir = DATA / "renders"
     files, notes = [], []
@@ -188,6 +194,21 @@ def _render(ctx: dict) -> StageResult:
         files += [str(p) for p in saved]
         notes.append(f"{shot['code']}: {len(saved)}")
     return StageResult("render", bool(files), "؛ ".join(notes) or "لا مخرجات", files)
+
+
+def _publish_if_asked(ctx: dict, episode: Path) -> str:
+    """رفع تلقائي عند STUDIO_AUTOPUBLISH=1 — الفيديو لا يبقى في مكان لا يراه أحد."""
+    if os.environ.get("STUDIO_AUTOPUBLISH", "0") != "1":
+        return "الرفع التلقائي معطّل (STUDIO_AUTOPUBLISH=0)"
+    try:
+        from studio import publish  # noqa: PLC0415
+
+        res = publish.upload(episode, title=ctx.get("title") or "AniForge — مشهد",
+                             description=ctx.get("description") or "",
+                             privacy=os.environ.get("STUDIO_PRIVACY", "private"))
+        return f"يوتيوب: {res['url']}"
+    except Exception as exc:  # noqa: BLE001
+        return f"تعذّر الرفع: {type(exc).__name__}: {exc}"[:300]
 
 
 def _quality_gate(files: list[str]) -> tuple[bool, str]:
@@ -245,7 +266,9 @@ def _edit(ctx: dict) -> StageResult:
     audio = Path(ctx.get("audio") or DATA / "audio" / "narration.wav")
     final = DATA / "episode.mp4"
     media.mux(silent, audio, final) if audio.exists() else silent.replace(final)
-    return StageResult("edit", True, f"{media.duration(final):.1f} ثانية", [str(final)])
+    pub = _publish_if_asked(ctx, final)
+    return StageResult("edit", True,
+                       f"{media.duration(final):.1f} ثانية · {pub}", [str(final)])
 
 
 def _publish(ctx: dict) -> StageResult:

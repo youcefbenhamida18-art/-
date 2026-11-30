@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -527,6 +528,25 @@ def run_on(alt: str, shots: list[dict] | None = None) -> dict:
             "manifest": str(manifest) if manifest.exists() else None, **state, "slug": alt}
 
 
+def pick_episode(files: list[Path]) -> Path | None:
+    """الحلقة النهائية: episode.mp4 إن وُجد، وإلا أكبر فيديو حجماً.
+
+    الأرتيفاكت كان 1207 بايت لأن الملفات نزلت في data/kaggle_out/ ولم يلتقطها
+    upload-artifact. الآن نختار الحلقة صراحةً وننسخها إلى data/episode.mp4.
+    """
+    if not files:
+        return None
+    episodes = [f for f in files if f.name == "episode.mp4"]
+    if episodes:
+        return episodes[0]
+    videos = [f for f in files if f.suffix.lower() in (".mp4", ".mkv")
+              and not f.name.startswith(("clip_", "_"))]
+    pool = videos or [f for f in files if f.suffix.lower() in (".mp4", ".mkv")]
+    if not pool:
+        return None
+    return max(pool, key=lambda f: f.stat().st_size)
+
+
 def diagnose_failure(slug: str, state: dict) -> dict:
     """سبب الفشل كاملاً — يُحفظ في ملف وعلى الشاشة في مكان واحد."""
     active = active_kernels()
@@ -612,12 +632,22 @@ def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
     out = fetch(slug)
     files = [p for p in out.rglob("*")
              if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
+    episode = pick_episode(files)
     manifest = out / "render_manifest.json"
     if not files:
         print(f"  ⚠ النواة «complete» لكن لا وسائط في {out}", flush=True)
         report = diagnose_failure(slug, {"status": "complete_no_media"})
         return {"ok": False, "tried": tried, **pushed, **report}
+    if episode:
+        try:
+            target = ROOT / "data" / "episode.mp4"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(episode, target)
+            episode = target
+        except OSError as exc:
+            print(f"  ⚠ تعذّر نسخ الحلقة إلى data/: {exc}", flush=True)
     return {"ok": True, "files": [str(f) for f in files],
+            "episode": str(episode) if episode else None,
             "manifest": str(manifest) if manifest.exists() else None,
             **pushed, **state, "tried": tried}
 
