@@ -336,13 +336,20 @@ def clear_stale(slug: str = SLUG) -> dict:
     busy = [b for b in busy if not b.get("error")]
     cancelled = []
     for entry in busy:
-        try:
-            api().kernels_cancel(entry["ref"])
-            cancelled.append(entry)
-            print(f"  ⌫ أُلغي {entry['ref']} — كان «{entry['state']}» ويحجز جلسة الـGPU",
-                  flush=True)
-        except BaseException as exc:  # noqa: BLE001
-            errors.append(f"{entry['ref']}: {type(exc).__name__}: {exc}"[:120])
+        done = False
+        for action in ("kernels_cancel", "kernels_delete"):
+            try:
+                getattr(api(), action)(entry["ref"])
+                cancelled.append({**entry, "by": action})
+                print(f"  ⌫ {action} على {entry['ref']} — كان «{entry['state']}» "
+                      f"ويحجز جلسة الـGPU", flush=True)
+                done = True
+                break
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(f"{action} {entry['ref']}: {type(exc).__name__}: "
+                              f"{exc}"[:120])
+        if not done:
+            pass
     if not busy:
         print("  ✓ لا نواة نشِطة تحجز الجلسة", flush=True)
     return {"busy": busy, "cancelled": bool(cancelled), "errors": errors}
