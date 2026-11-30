@@ -419,6 +419,17 @@ def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
     if state.get("hint"):
         print(f"\n⚠ {state['hint']}", flush=True)
     if not state["ok"]:
+        active = active_kernels()
+        try:
+            (ROOT / "data" / "kaggle_active.json").write_text(
+                json.dumps({"ours": state.get("status"), "active": active},
+                           ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+        if active:
+            print("\n=== نوى نشِطة على حسابك الآن ===", flush=True)
+            for item in active:
+                print(f"  · {item}", flush=True)
         logs = kernel_logs(slug)
         tr = trace(slug)
         print("\n=== سجلّات نواة Kaggle (آخر سطور) ===", flush=True)
@@ -430,7 +441,8 @@ def render(shots: list[dict] | None = None, *, slug: str = SLUG) -> dict:
             print("\n=== آخر خطوة في التتبع ===", flush=True)
             print(json.dumps(failed[-2:] or tr["steps"][-3:], ensure_ascii=False, indent=2)[:3000],
                   flush=True)
-        return {"ok": False, "logs": logs[-4000:], "trace": tr, **pushed, **state}
+        return {"ok": False, "logs": logs[-4000:], "trace": tr, "active": active,
+                **pushed, **state}
     out = fetch(slug)
     files = [p for p in out.rglob("*") if p.suffix.lower() in (".mp4", ".webp", ".gif", ".png")]
     manifest = out / "render_manifest.json"

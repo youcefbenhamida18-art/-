@@ -636,3 +636,17 @@ def test_clear_stale_handles_every_active_kernel():
     assert "kernels_list(mine=True" in src
     body = src[src.index("def clear_stale"):src.index("def wait(")]
     assert "kernels_cancel" in body
+
+
+def test_summary_names_who_holds_the_gpu():
+    """45 دقيقة في الطابور بلا معرفة السبب = تخمين. الآن يُسمّى."""
+    from studio import logtail
+    import json, tempfile, os
+    Path("data").mkdir(exist_ok=True)
+    Path("data/kaggle_active.json").write_text(
+        json.dumps({"active": [{"ref": "me/kernel", "state": "running"}]}), encoding="utf-8")
+    try:
+        text = logtail.active_kernels_text()
+        assert "me/kernel" in text and "running" in text
+    finally:
+        Path("data/kaggle_active.json").unlink()
