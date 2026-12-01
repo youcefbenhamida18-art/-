@@ -133,6 +133,15 @@ jobs:
           set -o pipefail
           python -u -m empire.runner --episode --push --wait --fetch 2>&1 | tee data/render.log
 
+      - name: اكتب التقرير على Issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SERIES: ${{ env.SERIES }}
+          EPISODE_N: ${{ steps.pick.outputs.n }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: python tools/report_episode.py || true
+
       - name: التقرير
         if: always()
         uses: actions/upload-artifact@v4
