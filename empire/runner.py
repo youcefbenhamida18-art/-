@@ -20,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KERNEL = ROOT / "kaggle" / "empire_kernel.py"
+EPISODE_KERNEL = ROOT / "kaggle" / "episode_kernel.py"
 SLUG = os.environ.get("EMPIRE_KERNEL_SLUG", "empire-daily")
 DATA = ROOT / "data"
 
@@ -33,7 +34,8 @@ def kernel_meta(username: str, slug: str) -> dict:
     import re
 
     cleaned = re.sub(r"[^a-z0-9]+", "-", slug.lower()).strip("-")
-    title = " ".join(part.capitalize() for part in cleaned.split("-"))
+    # Kaggle يشتق العنوان من المعرّف ويقارنه؛ أي فارق = 409. نُبقيه مطابقاً.
+    title = cleaned.replace("-", " ").capitalize()
     return {
         "id": f"{username}/{cleaned}",
         "title": title,
@@ -50,15 +52,42 @@ def kernel_meta(username: str, slug: str) -> dict:
     }
 
 
+EPISODE_MODE = False
+
+
 def push(slug: str | None = None) -> dict:
-    """يدفع النواة مع سكربتاتنا ويشغّلها على T4."""
+    """يدفع النواة مع موادها ويشغّلها على T4.
+
+    وضعان:
+      · عادي   — النواة القديمة تبني النص بنفسها.
+      · --episode — نرفع الحلقة المحضّرة (نص/صور/دفتر) ونترك النواة ترندر
+        فقط. هذا الوضع هو المعتمد للجودة: النص والصور مرّت من الحماية هنا.
+    """
     from empire import kaggle_cloud  # noqa: PLC0415
 
     slug = kaggle_cloud.slugify(slug or SLUG)
     work = ROOT / "kaggle" / "_push"
     work.mkdir(parents=True, exist_ok=True)
-    (work / "empire_kernel.py").write_text(KERNEL.read_text(encoding="utf-8"),
+    kernel_src = EPISODE_KERNEL if EPISODE_MODE else KERNEL
+    (work / "empire_kernel.py").write_text(kernel_src.read_text(encoding="utf-8"),
                                            encoding="utf-8")
+    if EPISODE_MODE:
+        number = int(os.environ.get("EMPIRE_EPISODE", "1"))
+        series = os.environ.get("EMPIRE_SERIES", "ottoman")
+        src = ROOT / "data" / f"{series}_{number:02d}"
+        if not src.exists():
+            raise RuntimeError(f"لا توجد حلقة محضّرة: {src} — شغّل empire.produce")
+        import shutil  # noqa: PLC0415
+        dst = work / "episode"
+        if dst.exists():
+            shutil.rmtree(dst)
+        shutil.copytree(src, dst, ignore=shutil.ignore_patterns("*.mp4"))
+    if EPISODE_MODE:
+        import shutil as _sh  # noqa: PLC0415
+        _sh.copyfile(ROOT / "requirements.txt", work / "requirements.txt")
+        _sh.copytree(ROOT / "empire", work / "empire",
+                     dirs_exist_ok=True,
+                     ignore=_sh.ignore_patterns("__pycache__"))
     meta = kernel_meta(kaggle_cloud.username(), slug)
     (work / "kernel-metadata.json").write_text(
         json.dumps(meta, indent=2), encoding="utf-8")
@@ -163,10 +192,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fetch", action="store_true", help="اسحب الفيديو")
     parser.add_argument("--day", default="", help="YYYY-MM-DD")
     parser.add_argument("--index", type=int, default=None, help="رقم في السلسلة")
+    parser.add_argument("--episode", action="store_true",
+                        help="دفع حلقة اليوم الحقيقية (empire.produce) بدل النواة القديمة")
     parser.add_argument("--slug", default=None)
     args = parser.parse_args(argv)
-    if not any((args.plan, args.check, args.script, args.push, args.wait, args.fetch)):
+    if not any((args.plan, args.check, args.script, args.push, args.wait,
+                args.fetch, args.episode)):
         args.plan = True
+    global EPISODE_MODE
+    EPISODE_MODE = args.episode
 
     if args.check:
         from empire import publish  # noqa: PLC0415
