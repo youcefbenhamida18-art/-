@@ -48,6 +48,13 @@ def main() -> int:
         with open(summary, "a", encoding="utf-8") as f:
             f.write("### حالة الأسرار (أطوال فقط)\n```json\n" + text + "\n```\n")
 
+    # فيديو بلا صورة منتج = لا شيء. لا نستهلك GPU أبداً قبل وجود الصورة.
+    has_image = any(Path("products").glob("product.*")) if Path("products").is_dir() else False
+    report["_صورة منتج موجودة"] = "نعم" if has_image else "لا — لا رندر ولا إعلان"
+    if not has_image:
+        print("::warning::لا صورة منتج في products/product.jpg — لن نستهلك GPU. "
+              "الخطوة التي تليها ستشرح ذلك في الـIssue.")
+
     missing_critical = [n for n, e, c in NEEDED if c and not os.environ.get(e)]
     if missing_critical:
         print(f"::error::أسرار حرجة غائبة: {', '.join(missing_critical)}")

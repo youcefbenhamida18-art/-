@@ -75,6 +75,15 @@ def main() -> int:
     else:
         parts.append("_لا ملف تقرير — التشغيل توقف مبكراً._")
 
+    blockers = []
+    if not list(Path("products").glob("product.*")):
+        blockers.append("**صورة المنتج غائبة**: ارفعها باسم `products/product.jpg`. "
+                        "بدونها لا يوجد إعلان — لا يمكن اختراع منتج.")
+    if not Path("previews/voice_sample.mp3").exists():
+        blockers.append("**لا عيّنة صوت**: لم يُنتج أي مزوّد صوتاً جزائرياً.")
+    if blockers:
+        parts += ["### ما ينقص", *[f"- {b}" for b in blockers], ""]
+
     parts += ["", _artifact_upload(), ""]
     edit = Path("outputs/edit_report.json")
     if edit.exists():
