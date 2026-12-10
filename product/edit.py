@@ -102,6 +102,9 @@ def _text_banners(brief: dict, work: Path) -> list[tuple[Path, float, float]]:
 
 def assemble(*, brief_path: Path, voice: Path, clips_dir: Path, out: Path,
              image: Path | None = None) -> dict:
+    if not Path(voice).exists():
+        raise RuntimeError(
+            f"التعليق غير موجود: {voice} — لا نسلّم إعلاناً بلا نبرة جزائرية")
     brief = json.loads(Path(brief_path).read_text(encoding="utf-8"))
     out.parent.mkdir(parents=True, exist_ok=True)
     work = out.parent / "_edit"

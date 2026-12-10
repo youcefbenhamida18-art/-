@@ -50,16 +50,30 @@ HOOKS = [
 ]
 
 
-def script_for(info: dict, *, product: str | None = None) -> str:
-    """يبني نص الدارجة من وصف المنتج. لا يحشو كلاماً: يستخدم ميزات حقيقية."""
+# الذروة الحقيقية للصوت العصبي العربي: ~2.3 كلمة/ثانية. كنا نكتب 34 ثانية
+# في 30 فتُقصّ الجملة الأخيرة («اطلبو اليوم») وهي أهم جملة في الإعلان.
+WORDS_PER_SECOND = 2.3
+
+
+def script_for(info: dict, *, product: str | None = None,
+               seconds: float = 30.0) -> str:
+    """يبني نص الدارجة بحيث يُنطق في المدة المطلوبة (±10%)."""
     product = product or info.get("product") or "هاد المنتوج"
     feats = [f for f in info.get("key_features", []) if f] or []
     while len(feats) < 3:
         feats.append(["جودة عالية", "صنعة نظيفة", "سعر معقول"][len(feats)])
     hook = HOOKS[len(product) % len(HOOKS)]
-    return " ".join(SCRIPT.format(
-        product=product, hook=hook,
-        f1=feats[0], f2=feats[1], f3=feats[2]).split())
+    full = SCRIPT.format(product=product, hook=hook,
+                         f1=feats[0], f2=feats[1], f3=feats[2])
+    words = full.split()
+    # اترك ~0.6 ثانية صمتاً في النهاية لتنفّس الإعلان
+    budget = int((seconds - 0.6) * WORDS_PER_SECOND)
+    if len(words) <= budget:
+        return " ".join(words)
+    # اقتطع من المنتصف فقط (لا تحذف الافتتاح ولا الدعوة للطلب)
+    tail = 9                      # «{product}، جرّبو برك … اطلبو اليوم …»
+    head = max(6, budget - tail)
+    return " ".join(words[:head] + words[-tail:])
 
 
 # --- المزوّدون ---------------------------------------------------------------
