@@ -108,12 +108,12 @@ def gpu_info() -> dict:
 
 def get_repo() -> Path:
     """نكلون الفرع الصحيح — وهذا سبب فشل التشغيل الأول."""
-    if (REPO / "kaggle" / "queue.json").exists():
+    if (REPO / "kaggle" / "_push" / "queue.json").exists():
         return REPO
     shutil.rmtree(REPO, ignore_errors=True)
     sh(f"git clone --depth 1 --branch {REPO_BRANCH} {REPO_URL} {REPO}",
        timeout=1800)
-    queue = REPO / "kaggle" / "queue.json"
+    queue = REPO / "kaggle" / "_push" / "queue.json"
     if not queue.exists():
         listing = sh(f"ls -R {REPO}/kaggle 2>&1 | head -20", check=False)
         raise RuntimeError(
@@ -143,7 +143,8 @@ def build_queue() -> Path:
     """يضمّن صورة المنتج داخل queue.zip (WanGP يفكّه ويقرأ المسارات)."""
     import zipfile  # noqa: PLC0415
 
-    manifest = json.loads((REPO / "kaggle" / "queue.json").read_text("utf-8"))
+    manifest = json.loads(
+        (REPO / "kaggle" / "_push" / "queue.json").read_text("utf-8"))
     zip_path = WORK / "queue.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for task in manifest:
