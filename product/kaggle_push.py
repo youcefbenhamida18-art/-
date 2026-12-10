@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
+
 import subprocess
 import sys
 import time
@@ -78,9 +78,12 @@ def build_queue(brief: dict, *, image_rel: str = "products/product.jpg",
 
 
 def write_kernel(tasks: list, *, username: str, kernel_slug: str,
-                 timeout_s: int = 32_400) -> Path:
+                 branch: str = "main", timeout_s: int = 32_400) -> Path:
     WORK.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(ROOT / "kaggle" / "kernel.py", WORK / "kernel.py")
+    # النواة تكلون هذا الفرع: نسخة main لا تحتوي ملفاتنا (سبب فشل التشغيل 1)
+    source = (ROOT / "kaggle" / "kernel.py").read_text(encoding="utf-8")
+    (WORK / "kernel.py").write_text(
+        source.replace("__REPO_BRANCH__", branch), encoding="utf-8")
     (WORK / "queue.json").write_text(
         json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
     name = f"{username}/{kernel_slug}"
@@ -122,8 +125,10 @@ def kaggle(*args: str, timeout: int = 900) -> str:
     return out
 
 
-def push(username: str, kernel_slug: str, tasks: list) -> str:
-    write_kernel(tasks, username=username, kernel_slug=kernel_slug)
+def push(username: str, kernel_slug: str, tasks: list,
+         branch: str = "main") -> str:
+    write_kernel(tasks, username=username, kernel_slug=kernel_slug,
+                 branch=branch)
     return kaggle("kernels", "push", "-p", str(WORK), timeout=1200)
 
 
@@ -162,6 +167,8 @@ def main() -> int:
     ap.add_argument("--out", default="kaggle/_push")
     ap.add_argument("--wait", action="store_true", help="انتظر النتيجة")
     ap.add_argument("--timeout", type=int, default=9 * 3600)
+    ap.add_argument("--branch", default=os.environ.get("GITHUB_HEAD_REF")
+                    or os.environ.get("GITHUB_REF_NAME") or "main")
     ap.add_argument("--deadline-minutes", type=int, default=300,
                     help="أقصى انتظار قبل المتابعة بلا فيديو")
     a = ap.parse_args()
@@ -173,9 +180,10 @@ def main() -> int:
     tasks = build_queue(brief, image_rel=a.image)
     print(f"{len(tasks)} مهمة I2V → {a.username}/{a.slug}", flush=True)
 
-    work = write_kernel(tasks, username=a.username, kernel_slug=a.slug)
-    print(f"مجلد النواة: {work}", flush=True)
-    print(push(a.username, a.slug, tasks)[-1500:], flush=True)
+    work = write_kernel(tasks, username=a.username, kernel_slug=a.slug,
+                        branch=a.branch)
+    print(f"مجلد النواة: {work} (فرع {a.branch})", flush=True)
+    print(push(a.username, a.slug, tasks, branch=a.branch)[-1500:], flush=True)
 
     if not a.wait:
         return 0
