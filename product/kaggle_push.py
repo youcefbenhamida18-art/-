@@ -107,6 +107,13 @@ def write_kernel(tasks: list, *, username: str, kernel_slug: str,
 
 
 def kaggle(*args: str, timeout: int = 900) -> str:
+    # فحص مبكر: kaggle CLI يحتاج `six` وإلا يفشل بـModuleNotFoundError غامض
+    probe = subprocess.run([sys.executable, "-c", "import kaggle"],
+                           capture_output=True, text=True)
+    if probe.returncode != 0:
+        raise RuntimeError(
+            "kaggle CLI غير قابل للاستيراد — ثبّت `six`:\n"
+            + probe.stderr[-800:])
     cmd = [sys.executable, "-m", "kaggle", *args]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     out = (proc.stdout or "") + (proc.stderr or "")

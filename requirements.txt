@@ -1,10 +1,20 @@
-# خط أنابيب الإعلان — ما يحتاجه المونتاج والوصف محلياً (الرندر على Kaggle)
+# خط أنابيب الإعلان — المونتاج والوصف محلياً، والرندر على Kaggle
 numpy>=1.26
 pillow>=10.4
 arabic-reshaper>=3.0.0
 python-bidi>=0.4.2
 fonttools>=4.50
 imageio-ffmpeg>=0.5
-kaggle>=1.6
-pyflakes>=3.0
 edge-tts>=6.1
+
+# kaggle CLI لا يعلن اعتمادياته كاملة: بلا `six` يفشل الاستيراد فوراً
+kaggle>=1.6
+six
+python-slugify
+tqdm
+requests
+
+# اختبارات
+pyflakes>=3.0
+pytest>=8.0
+opencv-python-headless>=4.10
