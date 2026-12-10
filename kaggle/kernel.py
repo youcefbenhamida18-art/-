@@ -35,6 +35,41 @@ REPO = TMP / "repo"
 MAX_RUNTIME_S = 9 * 3600 - 900
 
 
+class _Tee:
+    """يكتب كل سطر إلى الشاشة وإلى ملف — Kaggle لا يعيد stdout مع المخرجات،
+    فبلا هذا لا نعرف أين مات التثبيت."""
+
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text):
+        for st in self.streams:
+            try:
+                st.write(text)
+                st.flush()
+            except Exception:                             # noqa: BLE001
+                pass
+        return len(text)
+
+    def flush(self):
+        for st in self.streams:
+            try:
+                st.flush()
+            except Exception:                             # noqa: BLE001
+                pass
+
+    def __getattr__(self, name):
+        return getattr(self.streams[0], name)
+
+
+def start_tee() -> None:
+    WORK.mkdir(parents=True, exist_ok=True)
+    f = open(WORK / "kernel.log", "a", buffering=1, encoding="utf-8",
+             errors="replace")
+    sys.stdout = _Tee(sys.__stdout__, f)
+    sys.stderr = _Tee(sys.__stderr__, f)
+
+
 def sh(cmd: str, *, timeout: int = 3600, check: bool = True,
        cwd: Path | None = None) -> str:
     print(f"+ {cmd}", flush=True)
@@ -183,6 +218,7 @@ def run_generation(root: Path, queue: Path, out_dir: Path) -> dict:
 
 def main() -> int:
     t0 = time.time()
+    start_tee()
     result: dict = {"ok": False, "stage": "start"}
     try:
         TMP.mkdir(parents=True, exist_ok=True)

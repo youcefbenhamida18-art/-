@@ -187,6 +187,21 @@ def main() -> int:
               flush=True)
         return 2
     print("الحالة النهائية:", state, flush=True)
+
+    # اجلب المخرجات دائماً: حتى النواة الفاشلة تكتب report.json و kernel.log
+    dest = Path(a.out)
+    try:
+        fetch(a.username, a.slug, dest)
+    except Exception as exc:                              # noqa: BLE001
+        print(f"::warning::تعذّر سحب مخرجات النواة: {exc}", flush=True)
+
+    for name in ("report.json", "kernel.log"):
+        for path in dest.rglob(name):
+            body = path.read_text("utf-8", errors="replace")
+            print(f"===== {name} =====", flush=True)
+            print(body[-6000:], flush=True)
+            break
+
     if "complete" not in state.lower():
         print(f"::warning::النواة لم تكتمل: {state}", flush=True)
         return 2
