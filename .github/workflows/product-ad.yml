@@ -72,28 +72,7 @@ jobs:
           AZURE_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
           EL_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           EL_VOICE: ${{ secrets.ELEVENLABS_VOICE_ID }}
-        run: |
-          python - <<'PY'
-          import os, json
-          names = {
-            "KAGGLE_USERNAME": "KAGGLE_USERNAME",
-            "KAGGLE_API_TOKEN": "KAGGLE_KEY",
-            "GEMINI_API_KEY": "GEMINI",
-            "AZURE_SPEECH_KEY": "AZURE_KEY",
-            "AZURE_SPEECH_REGION": "AZURE_REGION",
-            "ELEVENLABS_API_KEY": "EL_KEY",
-            "ELEVENLABS_VOICE_ID": "EL_VOICE",
-          }
-          rep = {k: ("موجود (%d حرفاً)" % len(os.environ.get(v, "")))
-                 if os.environ.get(v) else "غائب"}
-                 for k, v in names.items()}
-          rep["ملاحظة"] = "الأطوال فقط، لا قيم."
-          print(json.dumps(rep, ensure_ascii=False, indent=2))
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write("### حالة الأسرار\n```json\n")
-              f.write(json.dumps(rep, ensure_ascii=False, indent=2))
-              f.write("\n```\n")
-          PY
+        run: python -m product.secrets_report
 
       - name: إعداد اعتماد Kaggle
         if: ${{ inputs.render != false && inputs.skip_video != true }}
