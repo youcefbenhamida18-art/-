@@ -5,10 +5,15 @@
 
 الترتيب:
     1. `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` → `ar-DZ-IsmaelNeural`
-       (صوت جزائري حقيقي من مايكروسوفت — أفضل دقة في اللهجة).
-    2. `ELEVENLABS_API_KEY` + `ELEVENLABS_VOICE_ID` → استنساخ صوت جزائري
-       حقيقي من تسجيل المستخدم (الأقرب لصوته ونبرته).
-    3. لا شيء → نفشل. لا نضع صوتاً مغربياً ونقول عنه جزائري.
+       (أعلى تحكّم في النبرة والسرعة).
+    2. `ELEVENLABS_API_KEY` + `ELEVENLABS_VOICE_ID` → استنساخ صوتك أنت من
+       تسجيل 30 ثانية — هذا «صوت بشري حقيقي» حرفياً.
+    3. edge-tts بلا مفاتيح → نفس أصوات Azure العصبية، ومنها `ar-DZ`
+       (جزائري فعلاً، لكنه صوت عصبي لا تسجيل بشري).
+    4. لا شيء → نفشل. لا نضع صوتاً مغربياً ونقول عنه جزائري.
+
+**تمييز صريح**: الخيار 3 جزائري اللهجة وصناعي المصدر؛ الخيار 2 هو الوحيد
+الذي يعطي «صوت بشري» بالمعنى الحرفي.
 
 نصّ التعليق مكتوب بدارجة جزائرية حقيقية، لا بفصحى معرَّبة.
 """
@@ -58,6 +63,37 @@ def script_for(info: dict, *, product: str | None = None) -> str:
 
 
 # --- المزوّدون ---------------------------------------------------------------
+def edge_algerian(text: str, out: Path, *, voice: str = "",
+                  rate: str = "+4%") -> dict:
+    """edge-tts: نفس أصوات Azure العصبية مجاناً — ومنها ar-DZ الجزائرية.
+
+    لا نفترض وجود الصوت: نسأل الخدمة عن قائمة أصواتها أولاً، ونفشل بصراحة
+    إن اختفى ar-DZ. هذا ما يجعل «جزائري» ادّعاءً قابلاً للفحص لا شعاراً.
+    """
+    import asyncio  # noqa: PLC0415
+
+    import edge_tts  # noqa: PLC0415
+
+    async def run() -> dict:
+        voices = await edge_tts.list_voices()
+        dz = [v["ShortName"] for v in voices
+              if v.get("Locale", "").lower() == "ar-dz"]
+        if not dz:
+            raise RuntimeError("edge-tts لا يعرض أي صوت ar-DZ الآن")
+        picked = voice if voice in dz else (
+            "ar-DZ-IsmaelNeural" if "ar-DZ-IsmaelNeural" in dz else dz[0])
+        comm = edge_tts.Communicate(text, picked, rate=rate)
+        await comm.save(str(out))
+        return {"source": f"edge:{picked}", "algerian": True,
+                "note": f"صوت جزائري عصبي (Azure ar-DZ عبر edge) — {picked}",
+                "voices_ar_dz": dz}
+
+    result = asyncio.run(run())
+    if not out.exists() or out.stat().st_size < 20_000:
+        raise RuntimeError("edge-tts لم ينتج ملفاً صالحاً")
+    return result
+
+
 def _az_ssml(text: str, voice: str, *, rate: str = "+4%") -> bytes:
     esc = (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
     return (
@@ -143,11 +179,18 @@ def speak(text: str, out: Path, *, errors: list[str] | None = None) -> dict:
         except Exception as exc:                      # noqa: BLE001
             errors.append(f"elevenlabs: {type(exc).__name__}: {exc}"[:200])
 
+    try:
+        return edge_algerian(text, out,
+                             voice=os.environ.get("EDGE_VOICE", "").strip())
+    except Exception as exc:                          # noqa: BLE001
+        errors.append(f"edge: {type(exc).__name__}: {exc}"[:200])
+
     raise RuntimeError(
         "لا يوجد مزوّد صوت جزائري. المطلوب واحد من:\n"
-        "  • AZURE_SPEECH_KEY + AZURE_SPEECH_REGION (صوت ar-DZ-IsmaelNeural)\n"
-        "  • ELEVENLABS_API_KEY + ELEVENLABS_VOICE_ID (صوت مستنسخ بلهجة جزائرية)\n"
-        "التفاصيل: " + (" | ".join(errors) if errors else "لم يُضبط أي مفتاح"))
+        "  • EDGE (بلا مفاتيح) صوت ar-DZ — فشل: راجع الأسباب\n"
+        "  • AZURE_SPEECH_KEY + AZURE_SPEECH_REGION (ar-DZ-IsmaelNeural)\n"
+        "  • ELEVENLABS_API_KEY + ELEVENLABS_VOICE_ID (استنساخ صوتك)\n"
+        "التفاصيل: " + (" | ".join(errors) if errors else "لا شيء حاول"))
 
 
 def duration(path: Path) -> float:

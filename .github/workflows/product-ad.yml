@@ -72,6 +72,7 @@ jobs:
           AZURE_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
           EL_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           EL_VOICE: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          EDGE_VOICE: ${{ vars.EDGE_VOICE }}
         run: python -m product.secrets_report
 
       - name: إعداد اعتماد Kaggle
@@ -115,6 +116,7 @@ jobs:
           AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          EDGE_VOICE: ${{ vars.EDGE_VOICE }}
         run: |
           mkdir -p outputs
           python -m product.voiceoff --brief products/brief.json --out outputs/voice.mp3 \

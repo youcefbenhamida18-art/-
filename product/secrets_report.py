@@ -33,7 +33,9 @@ def main() -> int:
 
     has_voice = bool(os.environ.get("AZURE_KEY")) or (
         os.environ.get("EL_KEY") and os.environ.get("EL_VOICE"))
-    report["_صوت جزائري متاح"] = "نعم" if has_voice else "لا — لن يوجد تعليق"
+    report["_مزوّد صوت جزائري بلا مفاتيح"] = "edge ar-DZ (يُختبر وقت التشغيل)"
+    report["_صوت تسجيل بشري حقيقي"] = "نعم" if has_voice else \
+        "لا — سيكون صوتاً عصبياً، لا تسجيلاً بشرياً"
 
     text = json.dumps(report, ensure_ascii=False, indent=2)
     print(text)
@@ -51,7 +53,8 @@ def main() -> int:
         print(f"::error::أسرار حرجة غائبة: {', '.join(missing_critical)}")
         return 1
     if not has_voice:
-        print("::warning::لا مفتاح صوت جزائري — لن يُنتج تعليق.")
+        print("::warning::لا مفتاح Azure/ElevenLabs — سنستخدم صوت ar-DZ العصبي "
+              "من edge (جزائري اللهجة، غير مسجَّل بشرياً).")
     return 0
 
 
