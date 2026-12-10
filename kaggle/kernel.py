@@ -130,7 +130,7 @@ def install_wangp() -> Path:
         return root
     sh(f"git clone --depth 1 https://github.com/deepbeepmeep/Wan2GP.git {root}",
        timeout=1800)
-    # bلا symlink: وصفات 2025 كانت تربط ckpts بـ/kaggle/tmp لأن /kaggle/working
+    # بلا symlink: وصفات 2025 كانت تربط ckpts بـ/kaggle/tmp لأن /kaggle/working
     # صغير. نحن نثبّت في /kaggle/tmp أصلاً (مساحة أكبر) ونرندر هناك، فالمجلد
     # الحقيقي يعمل — والرابط الرمزي هو سبب FileExistsError الشهير.
     (root / "ckpts").mkdir(parents=True, exist_ok=True)
