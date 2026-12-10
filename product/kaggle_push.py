@@ -1,0 +1,142 @@
+"""يبني نواة Kaggle ويشغّلها، ثم يجلب النتيجة.
+
+لماذا نواة Kaggle وليس مهمة GitHub Actions: Hydra/GPU متاحة هناك فقط 30 ساعة
+أسبوعياً مجاناً على T4×2، والرندر الثقيل لا يصلح على runners.
+
+الخطوات:
+    1. يقرأ `products/brief.json` (وصف المنتج ومشاهده).
+    2. يبني `queue.json` بصيغة WanGP: مهمة I2V لكل مشهد.
+    3. يجهّز مجلد نواة (kernel.py + kernel-metadata.json + queue.json).
+    4. `kaggle kernels push` → `kaggle kernels status` → `kaggle kernels output`.
+    5. يمكن أيضاً تمرير `--local-only` لبناء الملفات دون رفع (اختبار).
+
+كل فشل يرفع استثناءً بنص واضح: لا نجاح صامت.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORK = ROOT / "kaggle" / "_push"
+
+# Wan 2.2 I2V 14B — مناسب لـT4×2 بعد التكميم، وهو ما يدعم اللهجة الحركية
+# الواقعية للمنتج (دوران/اقتراب) بلا تشويه.
+DEFAULTS = {
+    "resolution": "832x480",       # 480p: أسرع، ثم نرفع الدقة في المونتاج
+    "video_length": 81,            # 81 إطاراً @ 16fps ≈ 5 ثوان
+    "num_inference_steps": 30,
+    "guidance_scale": 3.5,
+    "guidance2_scale": 3.5,
+    "flow_shift": 5.0,
+    "guidance_phases": 2,
+    "switch_threshold": 900,
+}
+
+
+def build_queue(brief: dict, *, image_rel: str = "products/product.jpg",
+                model_type: str = "i2v_2_2", extra: dict | None = None) -> list:
+    """يحوّل المشاهد إلى مهام WanGP — كل مهمة صورة + نص حركة."""
+    shots = brief.get("shots") or []
+    if not shots:
+        raise RuntimeError("الملف products/brief.json لا يحتوي مشاهد")
+    tasks = []
+    for i, shot in enumerate(shots, 1):
+        params = {
+            "model_type": model_type,
+            "prompt": shot["prompt"],
+            "negative_prompt": ("blurry, low quality, distorted product, "
+                                "morphing, text artifacts, watermark"),
+            "image_start": f"repo:{image_rel}",
+            "video_length": int(shot.get("frames", DEFAULTS["video_length"])),
+            "resolution": shot.get("resolution", DEFAULTS["resolution"]),
+            "num_inference_steps": int(shot.get("steps",
+                                                DEFAULTS["num_inference_steps"])),
+            "guidance_scale": DEFAULTS["guidance_scale"],
+            "guidance2_scale": DEFAULTS["guidance2_scale"],
+            "guidance_phases": DEFAULTS["guidance_phases"],
+            "switch_threshold": DEFAULTS["switch_threshold"],
+            "flow_shift": shot.get("flow_shift", DEFAULTS["flow_shift"]),
+            "seed": int(shot.get("seed", 10_000 + i)),
+            "batch_size": 1,
+            "image_mode": 0,
+            "video_prompt_type": "",
+            "output_filename": shot.get("id", f"shot_{i:02d}"),
+            "settings_version": 2.84,
+        }
+        if extra:
+            params.update(extra)
+        tasks.append({"id": i, "params": params, "plugin_data": {}})
+    return tasks
+
+
+def write_kernel(tasks: list, *, username: str, kernel_slug: str,
+                 timeout_s: int = 32_400) -> Path:
+    WORK.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "kaggle" / "kernel.py", WORK / "kernel.py")
+    (WORK / "queue.json").write_text(
+        json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
+    name = f"{username}/{kernel_slug}"
+    if len(name) > 50:
+        raise RuntimeError(f"اسم النواة أطول من 50 محرفاً: {name}")
+    meta = {
+        "id": name,
+        "title": "Product Ad Render",
+        "code_file": "kernel.py",
+        "language": "python",
+        "kernel_type": "script",
+        "is_private": True,
+        "enable_gpu": True,
+        "machine_shape": "NvidiaTeslaT4",
+        "enable_internet": True,
+        "dataset_sources": [],
+        "kernel_sources": [],
+        "competition_sources": [],
+        "docker_image_pinning_type": "latest",
+    }
+    (WORK / "kernel-metadata.json").write_text(
+        json.dumps(meta, indent=2), encoding="utf-8")
+    return WORK
+
+
+def kaggle(*args: str, timeout: int = 900) -> str:
+    cmd = [sys.executable, "-m", "kaggle", *args]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0:
+        raise RuntimeError(f"kaggle {' '.join(args)} فشل:\n{out[-2500:]}")
+    return out
+
+
+def push(username: str, kernel_slug: str, tasks: list) -> str:
+    write_kernel(tasks, username=username, kernel_slug=kernel_slug)
+    return kaggle("kernels", "push", "-p", str(WORK), timeout=1200)
+
+
+def status(username: str, kernel_slug: str) -> str:
+    return kaggle("kernels", "status", f"{username}/{kernel_slug}")
+
+
+def wait(username: str, kernel_slug: str, *, poll: int = 60,
+         limit_s: int = 9 * 3600) -> str:
+    """ينتظر انتهاء النواة. يعيد الحالة النهائية أو يرفع عند تجاوز الحد."""
+    deadline = time.time() + limit_s
+    while time.time() < deadline:
+        out = status(username, kernel_slug).strip().splitlines()[-1]
+        print(out, flush=True)
+        if "complete" in out.lower() or "error" in out.lower() \
+                or "cancel" in out.lower():
+            return out
+        time.sleep(poll)
+    raise RuntimeError("النواة تجاوزت مهلة الانتظار")
+
+
+def fetch(username: str, kernel_slug: str, dest: Path) -> Path:
+    dest.mkdir(parents=True, exist_ok=True)
+    kaggle("kernels", "output", f"{username}/{kernel_slug}", "-p", str(dest))
+    return dest

@@ -1,0 +1,12 @@
+# بيئة بايثون
+.venv/
+__pycache__/
+*.pyc
+
+# مخرجات التشغيل (الفيديو النهائي يُرفع كـartifact، لا يُحفظ في git)
+outputs/
+kaggle/_push/
+kaggle/*/__pycache__/
+
+# صور المنتج الشخصية الكبيرة: تُرفع عبر git إن كانت هي مدخل الإعلان
+products/*.psd

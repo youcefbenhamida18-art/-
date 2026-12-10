@@ -1,0 +1,161 @@
+name: حلقة اليوم
+
+# سلطان كل يوم: حلقة 10 دقائق + 6 مقاطع قصيرة، بصور أرشيفية حقيقية ومشاهد مولّدة.
+# البوابة: guard.py يجب أن يقول «جاهز» — وإلا لا تُستهلك GPU.
+
+on:
+  schedule:
+    - cron: "0 6 * * *"          # 06:00 UTC = 07:00 الجزائر
+  workflow_dispatch:
+    inputs:
+      series:
+        description: "السلسلة"
+        type: choice
+        default: ottoman
+        options: [ottoman, algeria]
+      episode:
+        description: "رقم الحلقة (1 = عثمان الأول / بربروس)"
+        type: string
+        default: ""
+      publish:
+        description: "1 = نشر على يوتيوب، 0 = إنتاج فقط"
+        type: string
+        default: "1"
+      render:
+        description: "1 = رندر كامل (يستهلك Kaggle)، 0 = بناء وتحقق فقط"
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: empire-daily
+  cancel-in-progress: false
+
+env:
+  SERIES: ${{ github.event.inputs.series || 'ottoman' }}
+  EPISODE: ${{ github.event.inputs.episode || '' }}
+  PUBLISH: ${{ github.event.inputs.publish || '1' }}
+  RENDER: ${{ github.event.inputs.render || '1' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: أدوات النظام
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -version | head -1
+
+      - name: حزم
+        run: |
+          python -m pip install -q --upgrade pip
+          python -m pip install -q -r requirements.txt
+          python -m pip install -q pytest pyflakes kaggle
+
+      - name: الاختبارات
+        run: python -m pytest tests/ -q
+
+      # ── بناء الحلقة والتحقق ───────────────────────────────────────────
+      - name: رقم الحلقة
+        id: pick
+        run: |
+          if [ -n "$EPISODE" ]; then
+            echo "n=$EPISODE" >> "$GITHUB_OUTPUT"
+          else
+            # حلقة اليوم: عدد الأيام منذ بداية السلسلة (1..)
+            n=$(( ( $(date -u +%s) / 86400 - $(date -u -d 2026-01-01 +%s) / 86400 ) % 46 + 1 ))
+            echo "n=$n" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: بناء الحلقة (نص + صورة + فحص)
+        id: build
+        run: |
+          set -o pipefail
+          mkdir -p data
+          python -m empire.produce "${{ steps.pick.outputs.n }}" "$SERIES" | tee data/build.log
+
+      # ── الصور: أرشيف حقيقي + مشاهد مولّدة ─────────────────────────────
+      - name: جلب الأرشيف (Wikimedia Commons)
+        env:
+          EMPIRE_STRICT: "0"
+        run: |
+          python tools/fetch_archive.py \
+            "data/${SERIES}_$(printf '%02d' ${{ steps.pick.outputs.n }})/image_book.json" \
+            "data/${SERIES}_$(printf '%02d' ${{ steps.pick.outputs.n }})/shots" \
+            | tee -a data/build.log
+
+      - name: توليد المشاهد
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set +e
+          python tools/gen_shots.py \
+            "data/${SERIES}_$(printf '%02d' ${{ steps.pick.outputs.n }})/image_book.json" \
+            "data/${SERIES}_$(printf '%02d' ${{ steps.pick.outputs.n }})/shots" \
+            | tee -a data/build.log
+          echo "gen_exit=$?" >> "$GITHUB_ENV"
+
+      - name: عدّ الصور المتاحة
+        id: art
+        run: |
+          d="data/${SERIES}_$(printf '%02d' ${{ steps.pick.outputs.n }})/shots"
+          count=$(ls "$d"/*.jpg 2>/dev/null | wc -l)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "صور متاحة: $count"
+          if [ "$count" -lt 20 ]; then
+            echo "::warning title=صور قليلة::لن ننتج سلايد شو — أضف GEMINI_API_KEY"
+          fi
+
+      # ── الرندر على Kaggle ─────────────────────────────────────────────
+      - name: رندر على Kaggle
+        if: ${{ env.RENDER == '1' && steps.art.outputs.count >= 20 }}
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          EMPIRE_EPISODE: ${{ steps.pick.outputs.n }}
+          EMPIRE_SERIES: ${{ env.SERIES }}
+          EMPIRE_PUBLISH: ${{ env.PUBLISH }}
+        run: |
+          set -o pipefail
+          python -u -m empire.runner --episode --push --wait --fetch 2>&1 | tee data/render.log
+
+      - name: اكتب التقرير على Issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SERIES: ${{ env.SERIES }}
+          EPISODE_N: ${{ steps.pick.outputs.n }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: python tools/report_episode.py || true
+
+      - name: التقرير
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: episode
+          path: |
+            data/build.log
+            data/render.log
+            data/*_*/image_book.json
+            data/*_*/script.txt
+            data/*_*/verdict.txt
+            data/*_*/shorts.json
+            data/*_*/shots/archive_report.json
+            data/*_*/shots/gen_report.json
+            data/*_*/*.mp4
+          if-no-files-found: warn
+          retention-days: 14

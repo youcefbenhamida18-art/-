@@ -1,0 +1,151 @@
+name: إعلان المنتج (30 ثانية)
+
+# لماذا هذه المهمة موجودة: بيئة الوكيل محجوبة عن الإنترنت (لا Kaggle ولا
+# Hugging Face ولا Azure)، لكن GitHub Actions تصل لكل شيء وتملك الأسرار.
+# فهنا يُبنى الفيديو فعلياً: وصف المنتج → الصوت الجزائري → الرندر على Kaggle
+# → المونتاج 30 ثانية → رفعه كـartifact وتعليقه على Issue.
+
+on:
+  workflow_dispatch:
+    inputs:
+      render:
+        description: "شغّل الرندر على Kaggle (يستهلك حصة GPU)"
+        type: boolean
+        default: true
+      skip_video:
+        description: "تخطَّ Kaggle واصنع فيديو من الصورة فقط (اختبار سريع)"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "products/product.*"
+      - "product/**"
+      - "kaggle/**"
+  schedule:
+    - cron: "17 6 * * *"
+
+concurrency:
+  group: product-ad
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: أدوات النظام
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-core
+          python -m pip install -q -U pip
+          python -m pip install -q kaggle numpy pillow arabic-reshaper python-bidi fonttools imageio-ffmpeg
+
+      - name: فحص الأسرار (بدون طبع القيم)
+        id: secrets
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_API_TOKEN }}
+          GEMINI: ${{ secrets.GEMINI_API_KEY }}
+          AZURE_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+          AZURE_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
+          EL_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          EL_VOICE: ${{ secrets.ELEVENLABS_VOICE_ID }}
+        run: |
+          python - <<'PY'
+          import os, json
+          names = {
+            "KAGGLE_USERNAME": "KAGGLE_USERNAME",
+            "KAGGLE_API_TOKEN": "KAGGLE_KEY",
+            "GEMINI_API_KEY": "GEMINI",
+            "AZURE_SPEECH_KEY": "AZURE_KEY",
+            "AZURE_SPEECH_REGION": "AZURE_REGION",
+            "ELEVENLABS_API_KEY": "EL_KEY",
+            "ELEVENLABS_VOICE_ID": "EL_VOICE",
+          }
+          rep = {k: ("موجود (%d حرفاً)" % len(os.environ.get(v, "")))
+                 if os.environ.get(v) else "غائب"}
+                 for k, v in names.items()}
+          rep["ملاحظة"] = "الأطوال فقط، لا قيم."
+          print(json.dumps(rep, ensure_ascii=False, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("### حالة الأسرار\n```json\n")
+              f.write(json.dumps(rep, ensure_ascii=False, indent=2))
+              f.write("\n```\n")
+          PY
+
+      - name: إعداد اعتماد Kaggle
+        if: ${{ inputs.render != false && inputs.skip_video != true }}
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          if [ -z "$KAGGLE_USERNAME" ] || [ -z "$KAGGLE_KEY" ]; then
+            echo "::error::KAGGLE_USERNAME أو KAGGLE_API_TOKEN غائب — لا رندر."
+            exit 1
+          fi
+          mkdir -p ~/.kaggle
+          printf '{"username":"%s","key":"%s"}' "$KAGGLE_USERNAME" "$KAGGLE_KEY" > ~/.kaggle/kaggle.json
+          chmod 600 ~/.kaggle/kaggle.json
+          python -m kaggle datasets list -s "test" --page-size 1 >/dev/null && echo "Kaggle API ✅"
+          echo "KAGGLE_OK=1" >> "$GITHUB_ENV"
+
+      - name: وصف المنتج من الصورة
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python -m product.describe --image products/product.jpg --out products/brief.json
+
+      - name: نص التعليق (دارجة)
+        run: python -m product.voiceoff --brief products/brief.json --out outputs/voice.mp3
+
+      - name: الرندر على Kaggle
+        if: ${{ env.KAGGLE_OK == '1' && inputs.skip_video != true }}
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+        run: |
+          python -m product.kaggle_push --brief products/brief.json --out kaggle/_push
+          ls -la kaggle/_push
+
+      - name: مونتاج 30 ثانية
+        run: |
+          python -m product.edit \
+            --brief products/brief.json \
+            --voice outputs/voice.mp3 \
+            --clips kaggle/_push/clips \
+            --out outputs/product_ad_30s.mp4
+
+      - name: تحقق من المدة والمواصفات
+        run: python -m product.verify --file outputs/product_ad_30s.mp4 --seconds 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: product-ad-${{ github.run_number }}
+          path: |
+            outputs/
+            kaggle/_push/*.log
+            products/brief.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: تقرير على Issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m product.report_issue
