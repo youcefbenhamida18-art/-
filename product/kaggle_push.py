@@ -77,15 +77,49 @@ def build_queue(brief: dict, *, image_rel: str = "products/product.jpg",
     return tasks
 
 
+def inject(tasks: list, *, branch: str, source: str | None = None) -> str:
+    """يحقن المهام داخل كود النواة نفسه — لا ملف منفصل.
+
+    الدرس: النواة كانت تقرأ `queue.json` من المستودع، وهذا الملف القديم هيكل
+    فارغ، فكان wanGP يكمل الفراغات بمهمته الافتراضية (ماموث) و«ينجح» الـdry-run
+    على مهمة ليست إعلاننا. الآن المهام في الكود: لا مكان لنسخة قديمة.
+    """
+    import base64  # noqa: PLC0415
+
+    if source is None:
+        source = (ROOT / "kaggle" / "kernel.py").read_text(encoding="utf-8")
+    blob = base64.b64encode(
+        json.dumps(tasks, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    return (source.replace("__REPO_BRANCH__", branch)
+                  .replace("__MANIFEST_B64__", blob))
+
+
+def check_tasks(tasks: list, image_rel: str) -> None:
+    """لا ندفع مهمة بلا نص أو بلا صورة: تلك مهمة wanGP الافتراضية لا إعلاننا."""
+    problems = []
+    for task in tasks:
+        params = task.get("params") or {}
+        if not str(params.get("prompt") or "").strip():
+            problems.append(f"المهمة {task.get('id')}: بلا prompt")
+        if not str(params.get("image_start") or "").startswith("repo:"):
+            problems.append(f"المهمة {task.get('id')}: بلا صورة بداية")
+        if "S" not in str(params.get("image_prompt_type") or ""):
+            problems.append(f"المهمة {task.get('id')}: image_prompt_type بلا S")
+    if problems:
+        raise RuntimeError("مهام غير صالحة — لن نحرق GPU:\n" + "\n".join(problems))
+
+
 def write_kernel(tasks: list, *, username: str, kernel_slug: str,
-                 branch: str = "main", timeout_s: int = 32_400) -> Path:
+                 branch: str = "main", image_rel: str = "products/product.jpg",
+                 timeout_s: int = 32_400) -> Path:
     WORK.mkdir(parents=True, exist_ok=True)
-    # النواة تكلون هذا الفرع: نسخة main لا تحتوي ملفاتنا (سبب فشل التشغيل 1)
-    source = (ROOT / "kaggle" / "kernel.py").read_text(encoding="utf-8")
-    (WORK / "kernel.py").write_text(
-        source.replace("__REPO_BRANCH__", branch), encoding="utf-8")
-    (WORK / "queue.json").write_text(
-        json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
+    check_tasks(tasks, image_rel)
+    (WORK / "kernel.py").write_text(inject(tasks, branch=branch),
+                                   encoding="utf-8")
+    # لا نُبقي queue.json قديماً يجاور النواة: مصدر الالتباس السابق
+    stale = WORK / "queue.json"
+    if stale.exists():
+        stale.unlink()
     name = f"{username}/{kernel_slug}"
     if len(name) > 50:
         raise RuntimeError(f"اسم النواة أطول من 50 محرفاً: {name}")
@@ -126,9 +160,10 @@ def kaggle(*args: str, timeout: int = 900) -> str:
 
 
 def push(username: str, kernel_slug: str, tasks: list,
-         branch: str = "main") -> str:
+         branch: str = "main",
+         image_rel: str = "products/product.jpg") -> str:
     write_kernel(tasks, username=username, kernel_slug=kernel_slug,
-                 branch=branch)
+                 branch=branch, image_rel=image_rel)
     return kaggle("kernels", "push", "-p", str(WORK), timeout=1200)
 
 
@@ -183,7 +218,8 @@ def main() -> int:
     work = write_kernel(tasks, username=a.username, kernel_slug=a.slug,
                         branch=a.branch)
     print(f"مجلد النواة: {work} (فرع {a.branch})", flush=True)
-    print(push(a.username, a.slug, tasks, branch=a.branch)[-1500:], flush=True)
+    print(push(a.username, a.slug, tasks, branch=a.branch,
+               image_rel=a.image)[-1500:], flush=True)
 
     if not a.wait:
         return 0

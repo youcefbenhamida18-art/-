@@ -22,7 +22,7 @@ jobs:
       - name: Pyflakes
         run: python -m pyflakes product/*.py kaggle/*.py
       - name: اختبارات بلا GPU
-        run: python -m pytest product/test_queue.py -q
+        run: python -m pytest product -q
       - name: بناء الموسيقى والتحقق من العربية (بلا GPU)
         run: |
           python - <<'PY'

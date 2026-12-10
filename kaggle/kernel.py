@@ -1,23 +1,29 @@
 """نواة Kaggle: Wan 2.2 Image-to-Video على T4×2 — تُنتج مقاطع المنتج.
 
-ما تعلّمناه من التشغيل الأول (على الجهاز الحقيقي، لا بالتخمين):
-    • Kaggle 2026 يوفر **torch 2.11 + cu130** جاهزاً وT4×2 بـ14.6GB لكل واحدة،
-      فلا داعي لإعادة تثبيت torch (كان يستهلك 5–8 دقائق و2.5GB بلا فائدة).
-    • WanGP الحالي يثبّت `numpy==2.1.2`؛ تقييد `numpy<2` من وصفات 2025 كان
-      يكسره. لا نقيّده.
-    • نسخة `main` من المستودع لا تحتوي ملفاتنا، فنكلون **الفرع الصحيح**
-      (يُحقن وقت بناء النواة) ونتحقق من وجود queue.json فوراً.
+سبب إعادة الكتابة (بعد تشخيص، لا تخمين):
+    • كان الرندر يعمل على **المهمة الافتراضية** في WanGP (نص «giant wooly
+      mammoths») لأن النواة كانت تقرأ `kaggle/_push/queue.json` من نسخة
+      المستودع، وهذا الملف المحفوظ في git هيكل فارغ بلا نص ولا صورة. WanGP
+      يكمّل الفراغات بقيمه الافتراضية، فينجح الـdry-run ويفشل الرندر — خطأ
+      أخضر لكنه فارغ.
+    الحل: نقرأ `queue.json` الذي رُفع **مع النواة** (مجلد العمل)، ونرفض أي مهمة
+    بلا نص أو بلا صورة بداية قبل أن نلمس GPU.
+    • Kaggle 2026 يوفر torch 2.11 + cu130 جاهزاً وT4×2 بـ14.6GB لكل واحدة،
+      فلا نعيد تثبيت torch.
+    • لا symlink لـ`ckpts` (كان يسبب `FileExistsError` في تنزيل Hugging Face).
 
-التشغيل: `wgp.py --process queue.zip --dry-run` أولاً للتحقق، ثم التوليد.
+التشغيل: `wgp.py --process queue.zip --dry-run` أولاً، ثم التوليد الحقيقي.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -28,11 +34,16 @@ WORK = Path("/kaggle/working")
 TMP = Path("/kaggle/tmp")
 REPO_URL = "https://github.com/youcefbenhamida18-art/-.git"
 REPO_BRANCH = "__REPO_BRANCH__"          # يحقنها product/kaggle_push.py
+# المهام تُحقن في الكود نفسه (base64) — نُبلّغ عن الخطأ: قراءتها من ملف داخل
+# النواة كانت تعتمد على مكان يضعه Kaggle، وقراءتها من المستودع أخذت نسخة git
+# القديمة (هيكل فارغ) فصارت كل تشغيلاتنا ترندر المهمة الافتراضية.
+MANIFEST_B64 = "__MANIFEST_B64__"
 REPO = TMP / "repo"
 ATTENTION = os.environ.get("WANGP_ATTENTION", "sdpa")
 
-# نترك هامشاً قبل أن يقتل Kaggle الجلسة (9 ساعات تنفيذ كحد أقصى)
-MAX_RUNTIME_S = 8 * 3600
+# سقف زمني للتوليد أقل من حد Kaggle (9 ساعات) بكثير: مع نهاية الجلسة تُقتل
+# العملية بلا نسخ المقاطع. ننهي بأنفسنا فنحتفظ بما أُنتج.
+MAX_RUNTIME_S = int(os.environ.get("WANGP_RENDER_MAX_S", 3.5 * 3600))
 
 
 class _Tee:
@@ -107,19 +118,60 @@ def gpu_info() -> dict:
 
 
 def get_repo() -> Path:
-    """نكلون الفرع الصحيح — وهذا سبب فشل التشغيل الأول."""
-    if (REPO / "kaggle" / "_push" / "queue.json").exists():
+    """نكلون الفرع الصحيح — نحتاجه لصورة المنتج فقط، لا للمهام."""
+    if (REPO / "products" / "product.jpg").exists():
         return REPO
     shutil.rmtree(REPO, ignore_errors=True)
     sh(f"git clone --depth 1 --branch {REPO_BRANCH} {REPO_URL} {REPO}",
        timeout=1800)
-    queue = REPO / "kaggle" / "_push" / "queue.json"
-    if not queue.exists():
-        listing = sh(f"ls -R {REPO}/kaggle 2>&1 | head -20", check=False)
+    if not (REPO / "products" / "product.jpg").exists():
+        listing = sh(f"ls -R {REPO}/products 2>&1 | head -10", check=False)
         raise RuntimeError(
-            f"queue.json غير موجود بعد كلون الفرع {REPO_BRANCH}. "
-            f"محتوى kaggle/: {listing[:400]}")
+            f"صورة المنتج غير موجودة بعد كلون الفرع {REPO_BRANCH}. "
+            f"محتوى products/: {listing[:400]}")
     return REPO
+
+
+def load_manifest() -> list:
+    """المهام محقونة في الكود — لا ملف، لا نسخة مستودع قديمة.
+
+    الخطأ الذي كلّفنا عدّة تشغيلات: كلنا كنا نقرأ `kaggle/_push/queue.json`
+    من المستودع، وهو ملف محفوظ في git منذ أول مرة (هيكل بلا نص وبلا صورة).
+    """
+    raw = MANIFEST_B64
+    if len(raw) < 20 or raw.startswith("__"):
+        raise RuntimeError("المهام غير محقونة في النواة — أعد الدفع بـ"
+                           "product.kaggle_push")
+    try:
+        manifest = json.loads(base64.b64decode(raw).decode("utf-8"))
+    except Exception as exc:                              # noqa: BLE001
+        raise RuntimeError(f"تعذّر فكّ المهام المحقونة: {exc}") from exc
+    if not isinstance(manifest, list) or not manifest:
+        raise RuntimeError("المهام المحقونة ليست قائمة")
+    print(f"[queue] {len(manifest)} مهمة محقونة في النواة", flush=True)
+    return manifest
+
+
+def validate_manifest(manifest: list) -> list:
+    """بوّابة: كل مهمة يجب أن تحمل نص المشهد وصورة المنتج.
+
+    بدونها يكمل WanGP الفراغات بمهمته الافتراضية (ماموث) ويبدو كل شيء ناجحاً.
+    """
+    problems = []
+    for task in manifest:
+        params = task.get("params") or {}
+        label = task.get("id", "?")
+        if not str(params.get("prompt") or "").strip():
+            problems.append(f"المهمة {label}: بلا prompt")
+        image = params.get("image_start")
+        if not isinstance(image, str) or not image.strip():
+            problems.append(f"المهمة {label}: بلا image_start")
+        if "S" not in str(params.get("image_prompt_type") or ""):
+            problems.append(f"المهمة {label}: image_prompt_type بلا S")
+    if problems:
+        raise RuntimeError("مهام ناقصة — لن نحرق GPU على الافتراضي:\n"
+                           + "\n".join(problems))
+    return manifest
 
 
 def install_wangp() -> Path:
@@ -131,8 +183,8 @@ def install_wangp() -> Path:
     sh(f"git clone --depth 1 https://github.com/deepbeepmeep/Wan2GP.git {root}",
        timeout=1800)
     # بلا symlink: وصفات 2025 كانت تربط ckpts بـ/kaggle/tmp لأن /kaggle/working
-    # صغير. نحن نثبّت في /kaggle/tmp أصلاً (مساحة أكبر) ونرندر هناك، فالمجلد
-    # الحقيقي يعمل — والرابط الرمزي هو سبب FileExistsError الشهير.
+    # صغير. نحن نثبّت في /kaggle/tmp أصلاً (مساحة أكبر)، والمجلد الحقيقي يعمل —
+    # والرابط الرمزي كان يسبب [Errno 17] File exists في تنزيل Hugging Face.
     (root / "ckpts").mkdir(parents=True, exist_ok=True)
     # torch موجود في الصورة (2.11+cu130) — لا نعيد تثبيته
     sh(f"cd {root} && python -m pip install -q --no-input -r requirements.txt",
@@ -141,13 +193,13 @@ def install_wangp() -> Path:
     return root
 
 
-def build_queue() -> Path:
+def build_queue(manifest: list) -> Path:
     """يضمّن صورة المنتج داخل queue.zip (WanGP يفكّه ويقرأ المسارات)."""
     import zipfile  # noqa: PLC0415
 
-    manifest = json.loads(
-        (REPO / "kaggle" / "_push" / "queue.json").read_text("utf-8"))
+    manifest = json.loads(json.dumps(manifest))          # نسخة لا نعدّل الأصل
     zip_path = WORK / "queue.zip"
+    used = []
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for task in manifest:
             params = task["params"]
@@ -160,48 +212,99 @@ def build_queue() -> Path:
                     arc = f"img_{task['id']}_{key}{src.suffix}"
                     zf.write(src, arcname=arc)
                     params[key] = arc
+                    used.append(arc)
+                    print(f"[queue] {key} ← {src.name} -> {arc}", flush=True)
         zf.writestr("queue.json",
                     json.dumps(manifest, ensure_ascii=False, indent=1))
-    print(f"[queue] {zip_path} ({zip_path.stat().st_size // 1024} KB)",
-          flush=True)
+    print(f"[queue] {zip_path} ({zip_path.stat().st_size // 1024} KB) — "
+          f"{len(manifest)} مهمة، {len(used)} صورة", flush=True)
     return zip_path
 
 
-def _wangp_base(root: Path, queue: Path, out_dir: Path) -> list[str]:
+def _wangp_base(queue: Path, out_dir: Path) -> list[str]:
     return [sys.executable, "wgp.py", "--process", str(queue),
             "--output-dir", str(out_dir), "--attention", ATTENTION,
             "--profile", "4", "--verbose", "2"]
 
 
-def _run(root: Path, cmd: list[str], *, timeout: int) -> tuple[int, str]:
+def _run(root: Path, cmd: list[str], *, timeout: int,
+         log_path: Path) -> tuple[int, str]:
+    """يشغّل WanGP ويكتب كل مخرجاته إلى ملف (لا في الذاكرة) — ثم نقرأ الذيل.
+
+    السبب: جلسة التوليد قد تبلغ ساعات، وحبس المخرجات في متغيّر يستهلك RAM
+    ويُفقد كل شيء إن قُتلت العملية. الملف يبقى على القرص لننسخه للمخرجات.
+    """
     env = os.environ.copy()
     env.update({"PYTHONUNBUFFERED": "1", "HF_HOME": str(TMP / "hf"),
                 "HF_HUB_DISABLE_TELEMETRY": "1"})
-    proc = subprocess.run(cmd, cwd=str(root), env=env, capture_output=True,
-                          text=True, timeout=timeout)
-    log = (proc.stdout or "") + "\n" + (proc.stderr or "")
-    print(log[-6000:], flush=True)
-    return proc.returncode, log
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_path, "w", encoding="utf-8", errors="replace") as handle:
+        proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdout=handle,
+                                stderr=subprocess.STDOUT, text=True,
+                                start_new_session=True)
+        started = time.time()
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            print(f"[wan] تجاوز {timeout}s — ننهي العملية بأنفسنا ونحتفظ "
+                  f"بما أُنتج", flush=True)
+            os.killpg(proc.pid, 15)
+            try:
+                code = proc.wait(timeout=120)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, 9)
+                code = proc.wait(timeout=60)
+            code = code or 124
+    body = log_path.read_text(encoding="utf-8", errors="replace")
+    print(f"[wan] {log_path.name}: {code} بعد "
+          f"{round(time.time() - started)}s\n{body[-4000:]}", flush=True)
+    return code, body
+
+
+def _harvest(out_dir: Path, picked: Path, *, stop: threading.Event) -> None:
+    """ينسخ كل مقطع يظهر أثناء الرندر — قبل انتهاء المهلة أو سقوط الجلسة."""
+    seen: set[str] = set()
+    picked.mkdir(parents=True, exist_ok=True)
+    while not stop.wait(20):
+        for vid in sorted(out_dir.rglob("*.mp4")):
+            if vid.name in seen or vid.stat().st_size == 0:
+                continue
+            seen.add(vid.name)
+            dst = picked / f"clip_{len(seen):02d}.mp4"
+            try:
+                shutil.copy2(vid, dst)
+                print(f"[clip] {vid.name} → {dst.name}", flush=True)
+            except Exception as exc:                      # noqa: BLE001
+                print(f"[clip] فشل نسخ {vid}: {exc}", flush=True)
 
 
 def run_generation(root: Path, queue: Path, out_dir: Path) -> dict:
     # المخرجات على /kaggle/tmp (مساحة أكبر)، ثم ننسخ المقاطع إلى working
     out_dir.mkdir(parents=True, exist_ok=True)
+    picked = WORK / "clips"
+    picked.mkdir(exist_ok=True)
 
     # 1) تحقق رخيص أولاً: صورة البداية + الإعدادات، بلا صرف GPU
-    code, log = _run(root, [*_wangp_base(root, queue, out_dir), "--dry-run"],
-                     timeout=1800)
-    (WORK / "dryrun.log").write_text(log[-200_000:], encoding="utf-8")
+    code, log = _run(root, [*_wangp_base(queue, out_dir), "--dry-run"],
+                     timeout=1800, log_path=WORK / "dryrun.log")
     if code != 0:
         return {"stage": "dry_run_failed", "exit_code": code,
                 "videos": [], "tail": log[-2500:]}
 
-    # 2) التوليد الفعلي
+    # 2) التوليد الفعلي — والتقاط المقاطع أولاً بأول
     started = time.time()
-    code, log = _run(root, _wangp_base(root, queue, out_dir),
-                     timeout=MAX_RUNTIME_S)
-    (WORK / "wangp.log").write_text(log[-400_000:], encoding="utf-8")
-    videos = sorted(str(p) for p in out_dir.rglob("*.mp4"))
+    stop = threading.Event()
+    watcher = threading.Thread(target=_harvest, args=(out_dir, picked),
+                               kwargs={"stop": stop}, daemon=True)
+    watcher.start()
+    try:
+        code, log = _run(root, _wangp_base(queue, out_dir),
+                         timeout=MAX_RUNTIME_S, log_path=WORK / "wangp.log")
+    finally:
+        stop.set()
+        watcher.join(timeout=60)
+
+    videos = sorted(str(p) for p in picked.glob("*.mp4"))
     return {"stage": "done" if code == 0 and videos else "generation_failed",
             "exit_code": code, "seconds": round(time.time() - started),
             "videos": videos, "tail": log[-3000:]}
@@ -229,20 +332,27 @@ def main() -> int:
 
         get_repo()
         result["repo_head"] = sh(f"cd {REPO} && git log -1 --format=%h").strip()
+
+        # المهام أولاً: لا نثبّت شيئاً قبل أن نتأكد أن لدينا إعلاناً حقيقياً
+        manifest = validate_manifest(load_manifest())
+        result["tasks"] = len(manifest)
+        result["prompts"] = [str((t["params"].get("prompt") or ""))[:60]
+                             for t in manifest]
+        report({**result, "stage": "tasks"})
+
         root = install_wangp()
         result["wan_version"] = sh(f"cd {root} && git log -1 --format=%h").strip()
         report({**result, "stage": "installed"})
 
-        queue = build_queue()
+        queue = build_queue(manifest)
         gen = run_generation(root, queue, TMP / "renders")
         result.update(gen)
         result["ok"] = gen.get("stage") == "done"
 
-        picked = WORK / "clips"
-        picked.mkdir(exist_ok=True)
-        for i, vid in enumerate(gen.get("videos", []), 1):
-            shutil.copy2(vid, picked / f"clip_{i:02d}.mp4")
-        result["clips"] = sorted(p.name for p in picked.glob("*.mp4"))
+        # المقاطع نُسخت أثناء الرندر (run_generation) — هنا نُبلّغ فقط
+        clips = sorted((WORK / "clips").glob("*.mp4"))
+        result["clips"] = [p.name for p in clips]
+        result["clips_mb"] = [round(p.stat().st_size / 2 ** 20, 1) for p in clips]
         result["elapsed_s"] = round(time.time() - t0)
         report(result)
         return 0 if result["ok"] else 1
