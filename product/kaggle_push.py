@@ -216,7 +216,17 @@ def main() -> int:
     print(f"{len(tasks)} مهمة I2V → {a.username}/{a.slug}", flush=True)
 
     work = write_kernel(tasks, username=a.username, kernel_slug=a.slug,
-                        branch=a.branch)
+                        branch=a.branch, image_rel=a.image)
+
+    # بوّابة قبل الرفع: نتحقق من الملف المبني نفسه (لا من الشيفرة المصدرية).
+    # بدونها رندرت النواة سابقاً مهمة wanGP الافتراضية (ماموث) لأن ملف المهام
+    # في المستودع كان هيكلاً فارغاً.
+    from . import check_injected  # noqa: PLC0415
+
+    problems = check_injected.check(check_injected.parse_kernel(
+        work / "kernel.py"), expected=len(tasks))
+    if problems:
+        raise SystemExit("بوّابة الرندر رفضت المهام:\n" + "\n".join(problems))
     print(f"مجلد النواة: {work} (فرع {a.branch})", flush=True)
     print(push(a.username, a.slug, tasks, branch=a.branch,
                image_rel=a.image)[-1500:], flush=True)

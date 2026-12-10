@@ -151,10 +151,6 @@ jobs:
           python -m product.voiceoff --brief products/brief.json --out outputs/voice.mp3 \
             || echo "::warning::تعذّر إنتاج التعليق الجزائري — راجع الأسباب أعلاه."
 
-      - name: هل دخلت الساعة في المهام؟ (حارس ضد مهمة wanGP الافتراضية)
-        if: steps.product.outputs.have == '1'
-        run: python -m product.check_injected --kernel kaggle/_push/kernel.py
-
       - name: الرندر على Kaggle (Wan 2.2 I2V)
         if: ${{ steps.product.outputs.have == '1' && env.KAGGLE_OK == '1' && (github.event_name != 'workflow_dispatch' || inputs.skip_video != true) }}
         env:
@@ -170,6 +166,11 @@ jobs:
               --out kaggle/_push --deadline-minutes 290
           echo "--- بعد السحب ---"
           ls -laR kaggle/_push | head -40
+
+      - name: تدقيق ما رُفع فعلاً إلى Kaggle
+        # الرندر يتحقق قبل الرفع؛ هذا يوثّق الملف المبني في السجل
+        if: always() && steps.product.outputs.have == '1'
+        run: python -m product.check_injected --kernel kaggle/_push/kernel.py
 
       - name: مونتاج 30 ثانية
         if: always() && steps.product.outputs.have == '1'
