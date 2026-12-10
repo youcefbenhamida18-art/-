@@ -91,6 +91,26 @@ jobs:
           python -m kaggle datasets list -s "test" --page-size 1 >/dev/null && echo "Kaggle API ✅"
           echo "KAGGLE_OK=1" >> "$GITHUB_ENV"
 
+      - name: عيّنة الصوت الجزائري (تُحفظ في previews/)
+        id: voice_probe
+        continue-on-error: true
+        env:
+          AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+          AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          EDGE_VOICE: ${{ vars.EDGE_VOICE }}
+        run: python -m product.voice_probe
+
+      - name: احفظ العيّنة في المستودع (تسمعها من GitHub)
+        if: steps.voice_probe.outcome == 'success'
+        run: |
+          git config user.name "arena-agent"
+          git config user.email "agent@arena.ai"
+          git add previews/
+          git diff --cached --quiet || git commit -m "عيّنة صوت جزائري [skip ci]"
+          git push
+
       - name: وجود صورة المنتج
         id: product
         run: |
