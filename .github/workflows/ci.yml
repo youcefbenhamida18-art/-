@@ -18,9 +18,11 @@ jobs:
       - name: تثبيت
         run: |
           python -m pip install -q -U pip
-          python -m pip install -q pyflakes numpy pillow arabic-reshaper python-bidi fonttools imageio-ffmpeg
+          python -m pip install -q pytest pyflakes numpy pillow arabic-reshaper python-bidi fonttools imageio-ffmpeg
       - name: Pyflakes
         run: python -m pyflakes product/*.py kaggle/*.py
+      - name: اختبارات بلا GPU
+        run: python -m pytest product/test_queue.py -q
       - name: بناء الموسيقى والتحقق من العربية (بلا GPU)
         run: |
           python - <<'PY'
