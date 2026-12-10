@@ -167,7 +167,7 @@ jobs:
           python -m product.issue_log --name render -- \
             python -m product.kaggle_push --brief products/brief.json \
               --username "$KAGGLE_USERNAME" --slug product-ad-render --wait \
-              --out kaggle/_push --deadline-minutes 300
+              --out kaggle/_push --deadline-minutes 290
           echo "--- بعد السحب ---"
           ls -laR kaggle/_push | head -40
 

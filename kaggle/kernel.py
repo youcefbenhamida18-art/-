@@ -41,9 +41,10 @@ MANIFEST_B64 = "__MANIFEST_B64__"
 REPO = TMP / "repo"
 ATTENTION = os.environ.get("WANGP_ATTENTION", "sdpa")
 
-# سقف زمني للتوليد أقل من حد Kaggle (9 ساعات) بكثير: مع نهاية الجلسة تُقتل
-# العملية بلا نسخ المقاطع. ننهي بأنفسنا فنحتفظ بما أُنتج.
-MAX_RUNTIME_S = int(os.environ.get("WANGP_RENDER_MAX_S", 3.5 * 3600))
+# سقف زمني للتوليد أقل من حد Kaggle (9 ساعات) وأقل من مهلة مهمة GitHub
+# (330 دقيقة): تثبيت wanGP ~20 دقيقة + سحب المخرجات ~10، فيبقى للرندر 3 ساعات.
+# مع نهاية الجلسة تُقتل العملية بلا نسخ المقاطع، لذا ننهي بأنفسنا نحتفظ بما أُنتج.
+MAX_RUNTIME_S = int(os.environ.get("WANGP_RENDER_MAX_S", 3 * 3600))
 
 
 class _Tee:
@@ -345,6 +346,7 @@ def main() -> int:
         report({**result, "stage": "installed"})
 
         queue = build_queue(manifest)
+        result["render_cap_s"] = MAX_RUNTIME_S
         gen = run_generation(root, queue, TMP / "renders")
         result.update(gen)
         result["ok"] = gen.get("stage") == "done"
