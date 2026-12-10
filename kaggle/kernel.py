@@ -130,8 +130,10 @@ def install_wangp() -> Path:
         return root
     sh(f"git clone --depth 1 https://github.com/deepbeepmeep/Wan2GP.git {root}",
        timeout=1800)
+    # bلا symlink: وصفات 2025 كانت تربط ckpts بـ/kaggle/tmp لأن /kaggle/working
+    # صغير. نحن نثبّت في /kaggle/tmp أصلاً (مساحة أكبر) ونرندر هناك، فالمجلد
+    # الحقيقي يعمل — والرابط الرمزي هو سبب FileExistsError الشهير.
     (root / "ckpts").mkdir(parents=True, exist_ok=True)
-    sh(f"rm -rf {root}/ckpts && ln -s {TMP}/ckpts {root}/ckpts")
     # torch موجود في الصورة (2.11+cu130) — لا نعيد تثبيته
     sh(f"cd {root} && python -m pip install -q --no-input -r requirements.txt",
        timeout=3600)
@@ -183,6 +185,7 @@ def _run(root: Path, cmd: list[str], *, timeout: int) -> tuple[int, str]:
 
 
 def run_generation(root: Path, queue: Path, out_dir: Path) -> dict:
+    # المخرجات على /kaggle/tmp (مساحة أكبر)، ثم ننسخ المقاطع إلى working
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1) تحقق رخيص أولاً: صورة البداية + الإعدادات، بلا صرف GPU
@@ -231,7 +234,7 @@ def main() -> int:
         report({**result, "stage": "installed"})
 
         queue = build_queue()
-        gen = run_generation(root, queue, WORK / "renders")
+        gen = run_generation(root, queue, TMP / "renders")
         result.update(gen)
         result["ok"] = gen.get("stage") == "done"
 
