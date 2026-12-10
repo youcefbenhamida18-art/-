@@ -61,6 +61,11 @@ def main() -> int:
 
     parts = [f"### تشغيل `{run}`", f"<{run_url}>", ""]
 
+    sec = Path("outputs/secrets.json")
+    if sec.exists():
+        parts += ["**الأسرار (أطوال فقط)**", "```json",
+                  sec.read_text(encoding="utf-8"), "```", ""]
+
     summary = Path("outputs/report_data.json")
     if summary.exists():
         data = json.loads(summary.read_text(encoding="utf-8"))
