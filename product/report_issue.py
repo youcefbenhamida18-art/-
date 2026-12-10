@@ -90,6 +90,10 @@ def main() -> int:
         parts += ["**المونتاج**", "```json",
                   json.dumps(json.loads(edit.read_text("utf-8")),
                              ensure_ascii=False, indent=2), "```"]
+    for step_log in sorted(Path("outputs").glob("step_*.log")):
+        tail = step_log.read_text("utf-8", errors="replace")[-3000:]
+        parts += [f"**{step_log.stem}**", "```", tail, "```"]
+
     log = Path("kaggle/_push/wangp.log")
     if log.exists():
         tail = log.read_text("utf-8", errors="replace")[-1800:]
