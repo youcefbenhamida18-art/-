@@ -155,6 +155,8 @@ def main() -> int:
     ap.add_argument("--out", default="kaggle/_push")
     ap.add_argument("--wait", action="store_true", help="انتظر النتيجة")
     ap.add_argument("--timeout", type=int, default=9 * 3600)
+    ap.add_argument("--deadline-minutes", type=int, default=300,
+                    help="أقصى انتظار قبل المتابعة بلا فيديو")
     a = ap.parse_args()
 
     if not a.username:
@@ -171,10 +173,16 @@ def main() -> int:
     if not a.wait:
         return 0
 
-    state = wait(a.username, a.slug, limit_s=a.timeout)
+    try:
+        state = wait(a.username, a.slug, limit_s=a.deadline_minutes * 60)
+    except RuntimeError as exc:
+        print(f"::warning::انتهت مهلة الانتظار ({exc}) — نكمل بلا فيديو AI.",
+              flush=True)
+        return 2
     print("الحالة النهائية:", state, flush=True)
     if "complete" not in state.lower():
-        raise SystemExit(f"النواة لم تكتمل: {state}")
+        print(f"::warning::النواة لم تكتمل: {state}", flush=True)
+        return 2
 
     dest = Path(a.out)
     fetch(a.username, a.slug, dest)

@@ -1,0 +1,67 @@
+{
+  "product": {
+    "product": "ساعة BESTWIN",
+    "category": "ساعة يد رجالية",
+    "colors": [
+      "ذهبي",
+      "أزرق ملكي"
+    ],
+    "material": "ستانلس ستيل مطلي بالذهب",
+    "key_features": [
+      "مينا زرقاء بخط عربي ذهبي",
+      "سوار ذهبي متين ما يصدّأ",
+      "حركة كوارتز دقيقة"
+    ],
+    "audience": "الرجل اللي يحبّ الأناقة والتميّز",
+    "mood": "فخم ودافئ، بلمسة عربية",
+    "scene_ideas": [
+      "دوران بطيء حول الساعة على خلفية بيضاء",
+      "ضوء يمرّ على المينا الزرقاء والخط العربي",
+      "لقطة قريبة على التاج والسوار"
+    ]
+  },
+  "shots": [
+    {
+      "id": "shot_01",
+      "prompt": "slow cinematic 360-degree orbit around a gold wristwatch with a deep blue dial covered in golden Arabic calligraphy, seamless white studio background, soft reflections sliding across the polished gold case, premium jewelry commercial",
+      "seconds": 5.0,
+      "narration": "مينا زرقاء بخط عربي ذهبي",
+      "scene_hint": "دوران بطيء حول الساعة على خلفية بيضاء"
+    },
+    {
+      "id": "shot_02",
+      "prompt": "slow push-in toward the blue dial, golden Arabic calligraphy catching a warm light sweep, shallow depth of field, luxury watch advertisement",
+      "seconds": 5.0,
+      "narration": "سوار ذهبي متين ما يصدّأ",
+      "scene_hint": "ضوء يمرّ على المينا الزرقاء والخط العربي"
+    },
+    {
+      "id": "shot_03",
+      "prompt": "macro detail shot gliding along the gold link bracelet, light glinting on each polished link, crisp metal texture, high-end product photography",
+      "seconds": 5.0,
+      "narration": "حركة كوارتز دقيقة",
+      "scene_hint": "لقطة قريبة على التاج والسوار"
+    },
+    {
+      "id": "shot_04",
+      "prompt": "slight tilt-up from the bracelet to the crown and case, soft shadow shifting, elegant and clean studio lighting",
+      "seconds": 5.0,
+      "narration": "وهاد ساعة BESTWIN هو اللي راح يبدل يومك",
+      "scene_hint": ""
+    },
+    {
+      "id": "shot_05",
+      "prompt": "the second hand sweeping with a gentle light bloom on the blue dial, camera slowly circling, warm golden highlights",
+      "seconds": 5.0,
+      "narration": "وهاد ساعة BESTWIN هو اللي راح يبدل يومك",
+      "scene_hint": ""
+    },
+    {
+      "id": "shot_06",
+      "prompt": "hero shot pulling back from the watch, subtle specular highlight on the bezel, pristine white background, calm premium finish",
+      "seconds": 5.0,
+      "narration": "وهاد ساعة BESTWIN هو اللي راح يبدل يومك",
+      "scene_hint": ""
+    }
+  ]
+}

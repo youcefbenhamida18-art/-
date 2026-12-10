@@ -49,6 +49,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # يجب أن يكون نفس الفرع الذي تُشغَّل منه المهمة، وإلا التحقق من
+          # وجود صورة المنتج يقرأ فرعاً لا يحتويها.
+          ref: ${{ github.head_ref || github.ref_name }}
 
       - uses: actions/setup-python@v5
         with:
@@ -56,9 +60,10 @@ jobs:
           cache: pip
 
       - name: أدوات النظام
+        timeout-minutes: 6
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-noto-core
+          # لا apt: الصورة تأتي بـffmpeg مثبتاً، وimageio-ffmpeg يوفّر بديلاً
+          python -c "import shutil;print('ffmpeg:', shutil.which('ffmpeg'))"
           python -m pip install -q -U pip
           python -m pip install -q -r requirements.txt
 
@@ -144,12 +149,14 @@ jobs:
 
       - name: الرندر على Kaggle (Wan 2.2 I2V)
         if: ${{ steps.product.outputs.have == '1' && env.KAGGLE_OK == '1' && (github.event_name != 'workflow_dispatch' || inputs.skip_video != true) }}
+        continue-on-error: true
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_API_TOKEN }}
         run: |
           python -m product.kaggle_push --brief products/brief.json \
-            --username "$KAGGLE_USERNAME" --slug product-ad-render --wait --out kaggle/_push
+            --username "$KAGGLE_USERNAME" --slug product-ad-render --wait \
+            --out kaggle/_push --deadline-minutes 300
 
       - name: مونتاج 30 ثانية
         if: steps.product.outputs.have == '1'
@@ -158,6 +165,7 @@ jobs:
             --brief products/brief.json \
             --voice outputs/voice.mp3 \
             --clips kaggle/_push/clips \
+            --image products/product.jpg \
             --out outputs/product_ad_30s.mp4
 
       - name: تحقق من المدة والمواصفات
