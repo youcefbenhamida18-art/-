@@ -93,7 +93,11 @@ jobs:
           mkdir -p ~/.kaggle
           printf '{"username":"%s","key":"%s"}' "$KAGGLE_USERNAME" "$KAGGLE_KEY" > ~/.kaggle/kaggle.json
           chmod 600 ~/.kaggle/kaggle.json
-          python -m kaggle datasets list -s "test" --page-size 1 >/dev/null && echo "Kaggle API ✅"
+          # kaggle 2.x: التوكن عبر البيئة
+          echo "KAGGLE_API_TOKEN=$KAGGLE_KEY" >> "$GITHUB_ENV"
+          python -m kaggle datasets list -s "test" --page-size 1 >/dev/null \
+            && echo "Kaggle API ✅" \
+            || { echo "::error::اعتماد Kaggle غير صالح لهذا CLI"; exit 1; }
           echo "KAGGLE_OK=1" >> "$GITHUB_ENV"
 
       - name: عيّنة الصوت الجزائري (تُحفظ في previews/)
@@ -150,7 +154,9 @@ jobs:
       - name: الرندر على Kaggle (Wan 2.2 I2V)
         if: ${{ steps.product.outputs.have == '1' && env.KAGGLE_OK == '1' && (github.event_name != 'workflow_dispatch' || inputs.skip_video != true) }}
         env:
+          # kaggle CLI 2.x يقرأ التوكن من البيئة (kaggle.json صار قديماً)
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_API_TOKEN }}
         run: |
           mkdir -p outputs
