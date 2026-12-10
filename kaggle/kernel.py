@@ -23,6 +23,8 @@ import time
 import traceback
 from pathlib import Path
 
+from kaggle_secrets import UserSecretsClient  # متاح داخل نوى Kaggle فقط
+
 WORK = Path("/kaggle/working")
 TMP = Path("/kaggle/tmp")
 # المستودع يُكلون داخل النواة نفسها (النواة سكربت واحد، لا مجلد مرافق).
@@ -52,6 +54,13 @@ def report(payload: dict) -> None:
     print("REPORT " + json.dumps(payload, ensure_ascii=False)[:4000], flush=True)
 
 
+def _has_secret(client, name: str) -> bool:
+    try:
+        return bool(client.get_secret(name))
+    except Exception:                                     # noqa: BLE001
+        return False
+
+
 def gpu_info() -> dict:
     import torch  # noqa: PLC0415
 
@@ -66,7 +75,7 @@ def gpu_info() -> dict:
     return info
 
 
-def install_wangp(sha: str) -> Path:
+def install_wangp() -> Path:
     """يثبّت WanGP على /kaggle/tmp (قرص /kaggle/working صغير جداً)."""
     root = TMP / "Wan2GP"
     if (root / "wgp.py").exists():
@@ -187,10 +196,20 @@ def main() -> int:
         result["repo_head"] = sh(f"cd {REPO} && git log -1 --format=%h",
                                  check=False).strip()[:12]
 
+        try:
+            secrets = UserSecretsClient()
+            names = ["KAGGLE_USERNAME", "KAGGLE_API_TOKEN", "AZURE_SPEECH_KEY",
+                     "AZURE_SPEECH_REGION", "GEMINI_API_KEY"]
+            result["secrets"] = {
+                n: (f"موجود ({len(secrets.get_secret(n))} حرفاً)"
+                    if _has_secret(secrets, n) else "غائب") for n in names}
+        except Exception as exc:                          # noqa: BLE001
+            result["secrets"] = {"error": f"{type(exc).__name__}: {exc}"[:200]}
+
         result["gpu"] = gpu_info()
         report({**result, "stage": "gpu"})
 
-        root = install_wangp(os.environ.get("WAN_SHA", ""))
+        root = install_wangp()
         patch_local_dir(root)
         result["wan_version"] = sh(f"cd {root} && git log -1 --format=%h",
                                    check=False).strip()[:12]

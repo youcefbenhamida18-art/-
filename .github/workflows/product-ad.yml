@@ -55,7 +55,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-noto-core
           python -m pip install -q -U pip
-          python -m pip install -q kaggle numpy pillow arabic-reshaper python-bidi fonttools imageio-ffmpeg
+          python -m pip install -q -r requirements.txt
 
       - name: فحص الأسرار (بدون طبع القيم)
         id: secrets
@@ -106,23 +106,47 @@ jobs:
           python -m kaggle datasets list -s "test" --page-size 1 >/dev/null && echo "Kaggle API ✅"
           echo "KAGGLE_OK=1" >> "$GITHUB_ENV"
 
+      - name: وجود صورة المنتج
+        id: product
+        run: |
+          if compgen -G "products/product.*" > /dev/null; then
+            echo "have=1" >> "$GITHUB_OUTPUT"
+            ls -la products/
+          else
+            echo "have=0" >> "$GITHUB_OUTPUT"
+            echo "::error::لا صورة منتج في products/product.jpg — الإعلان يحتاج منتجاً."
+          fi
+
       - name: وصف المنتج من الصورة
+        if: steps.product.outputs.have == '1'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python -m product.describe --image products/product.jpg --out products/brief.json
+        run: |
+          python -m product.describe --image products/product.jpg --out products/brief.json
 
-      - name: نص التعليق (دارجة)
-        run: python -m product.voiceoff --brief products/brief.json --out outputs/voice.mp3
+      - name: نص التعليق + الصوت الجزائري
+        if: steps.product.outputs.have == '1'
+        env:
+          AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+          AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+        run: |
+          mkdir -p outputs
+          python -m product.voiceoff --brief products/brief.json --out outputs/voice.mp3 \
+            || echo "::warning::تعذّر إنتاج التعليق الجزائري — راجع الأسباب أعلاه."
 
-      - name: الرندر على Kaggle
-        if: ${{ env.KAGGLE_OK == '1' && inputs.skip_video != true }}
+      - name: الرندر على Kaggle (Wan 2.2 I2V)
+        if: ${{ steps.product.outputs.have == '1' && env.KAGGLE_OK == '1' && inputs.skip_video != true }}
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_API_TOKEN }}
         run: |
-          python -m product.kaggle_push --brief products/brief.json --out kaggle/_push
-          ls -la kaggle/_push
+          python -m product.kaggle_push --brief products/brief.json \
+            --username "$KAGGLE_USERNAME" --slug product-ad-render --wait --out kaggle/_push
 
       - name: مونتاج 30 ثانية
+        if: steps.product.outputs.have == '1'
         run: |
           python -m product.edit \
             --brief products/brief.json \

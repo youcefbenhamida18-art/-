@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -65,9 +66,10 @@ def build_queue(brief: dict, *, image_rel: str = "products/product.jpg",
             "seed": int(shot.get("seed", 10_000 + i)),
             "batch_size": 1,
             "image_mode": 0,
+            # "S" = Start Image؛ بلا هذا الحرف يتجاهل WanGP الصورة ويصير t2v
+            "image_prompt_type": "S",
             "video_prompt_type": "",
             "output_filename": shot.get("id", f"shot_{i:02d}"),
-            "settings_version": 2.84,
         }
         if extra:
             params.update(extra)
@@ -140,3 +142,50 @@ def fetch(username: str, kernel_slug: str, dest: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     kaggle("kernels", "output", f"{username}/{kernel_slug}", "-p", str(dest))
     return dest
+
+
+def main() -> int:
+    import argparse  # noqa: PLC0415
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--brief", default="products/brief.json")
+    ap.add_argument("--username", default=os.environ.get("KAGGLE_USERNAME", ""))
+    ap.add_argument("--slug", default="product-ad-render")
+    ap.add_argument("--image", default="products/product.jpg")
+    ap.add_argument("--out", default="kaggle/_push")
+    ap.add_argument("--wait", action="store_true", help="انتظر النتيجة")
+    ap.add_argument("--timeout", type=int, default=9 * 3600)
+    a = ap.parse_args()
+
+    if not a.username:
+        raise SystemExit("KAGGLE_USERNAME غير مضبوط — لا نستطيع رفع النواة")
+
+    brief = json.loads(Path(a.brief).read_text(encoding="utf-8"))
+    tasks = build_queue(brief, image_rel=a.image)
+    print(f"{len(tasks)} مهمة I2V → {a.username}/{a.slug}", flush=True)
+
+    work = write_kernel(tasks, username=a.username, kernel_slug=a.slug)
+    print(f"مجلد النواة: {work}", flush=True)
+    print(push(a.username, a.slug, tasks)[-1500:], flush=True)
+
+    if not a.wait:
+        return 0
+
+    state = wait(a.username, a.slug, limit_s=a.timeout)
+    print("الحالة النهائية:", state, flush=True)
+    if "complete" not in state.lower():
+        raise SystemExit(f"النواة لم تكتمل: {state}")
+
+    dest = Path(a.out)
+    fetch(a.username, a.slug, dest)
+    clips = list(dest.rglob("clip_*.mp4"))
+    print(f"مقاطع نزلت: {len(clips)}", flush=True)
+    if not clips:
+        report = dest / "report.json"
+        detail = report.read_text("utf-8")[:2000] if report.exists() else "لا تقرير"
+        raise SystemExit(f"لا مقاطع في مخرجات النواة.\n{detail}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
