@@ -16,6 +16,11 @@ on:
         description: "تخطَّ Kaggle واصنع فيديو من الصورة فقط (اختبار سريع)"
         type: boolean
         default: false
+  pull_request:
+    paths:
+      - "products/product.*"
+      - "product/**"
+      - "kaggle/**"
   push:
     branches: [main]
     paths:
