@@ -114,7 +114,7 @@ def check_tasks(tasks: list, image_rel: str) -> None:
 
 def write_kernel(tasks: list, *, username: str, kernel_slug: str,
                  branch: str = "main", image_rel: str = "products/product.jpg",
-                 timeout_s: int = 32_400) -> Path:
+                 shape: str = "NvidiaTeslaT4", timeout_s: int = 32_400) -> Path:
     WORK.mkdir(parents=True, exist_ok=True)
     check_tasks(tasks, image_rel)
     (WORK / "kernel.py").write_text(inject(tasks, branch=branch),
@@ -134,7 +134,8 @@ def write_kernel(tasks: list, *, username: str, kernel_slug: str,
         "kernel_type": "script",
         "is_private": True,
         "enable_gpu": True,
-        "machine_shape": "NvidiaTeslaT4",
+        # T4×2 هي الافتراضية. P100 تجربة: طابور مختلف عند نفاد T4.
+        "machine_shape": shape,
         "enable_internet": True,
         "dataset_sources": [],
         "kernel_sources": [],
@@ -164,9 +165,10 @@ def kaggle(*args: str, timeout: int = 900) -> str:
 
 def push(username: str, kernel_slug: str, tasks: list,
          branch: str = "main",
-         image_rel: str = "products/product.jpg") -> str:
+         image_rel: str = "products/product.jpg",
+         shape: str = "NvidiaTeslaT4") -> str:
     write_kernel(tasks, username=username, kernel_slug=kernel_slug,
-                 branch=branch, image_rel=image_rel)
+                 branch=branch, image_rel=image_rel, shape=shape)
     return kaggle("kernels", "push", "-p", str(WORK), timeout=1200)
 
 
@@ -235,6 +237,10 @@ def main() -> int:
                     or os.environ.get("GITHUB_REF_NAME") or "main")
     ap.add_argument("--deadline-minutes", type=int, default=300,
                     help="أقصى انتظار قبل المتابعة بلا فيديو")
+    ap.add_argument("--queue-minutes", type=int, default=45,
+                    help="كم نصبر والنواة في الطابور بلا GPU")
+    ap.add_argument("--shape", default="NvidiaTeslaT4",
+                    choices=["NvidiaTeslaT4", "NvidiaTeslaP100"],)
     a = ap.parse_args()
 
     if not a.username:
@@ -245,7 +251,7 @@ def main() -> int:
     print(f"{len(tasks)} مهمة I2V → {a.username}/{a.slug}", flush=True)
 
     work = write_kernel(tasks, username=a.username, kernel_slug=a.slug,
-                        branch=a.branch, image_rel=a.image)
+                        branch=a.branch, image_rel=a.image, shape=a.shape)
 
     # بوّابة قبل الرفع: نتحقق من الملف المبني نفسه (لا من الشيفرة المصدرية).
     # بدونها رندرت النواة سابقاً مهمة wanGP الافتراضية (ماموث) لأن ملف المهام
@@ -258,13 +264,14 @@ def main() -> int:
         raise SystemExit("بوّابة الرندر رفضت المهام:\n" + "\n".join(problems))
     print(f"مجلد النواة: {work} (فرع {a.branch})", flush=True)
     print(push(a.username, a.slug, tasks, branch=a.branch,
-               image_rel=a.image)[-1500:], flush=True)
+               image_rel=a.image, shape=a.shape)[-1500:], flush=True)
 
     if not a.wait:
         return 0
 
     try:
-        state = wait(a.username, a.slug, limit_s=a.deadline_minutes * 60)
+        state = wait(a.username, a.slug, limit_s=a.deadline_minutes * 60,
+                     queue_limit_s=a.queue_minutes * 60)
     except KernelQueued as exc:
         print(f"::error::{exc}", flush=True)
         report_queued(Path(a.out), str(exc))

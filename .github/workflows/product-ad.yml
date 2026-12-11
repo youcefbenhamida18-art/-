@@ -8,6 +8,9 @@ name: إعلان المنتج (30 ثانية)
 on:
   workflow_dispatch:
     inputs:
+      shape:
+        description: "نوع جهاز Kaggle (P100 = طابور آخر عند نفاد T4)"
+        default: NvidiaTeslaT4
       render:
         description: "شغّل الرندر على Kaggle (يستهلك حصة GPU)"
         type: boolean
@@ -163,7 +166,8 @@ jobs:
           python -m product.issue_log --name render -- \
             python -m product.kaggle_push --brief products/brief.json \
               --username "$KAGGLE_USERNAME" --slug product-ad-render --wait \
-              --out kaggle/_push --deadline-minutes 290
+              --out kaggle/_push --deadline-minutes 290 \
+              --shape "${{ inputs.shape || 'NvidiaTeslaT4' }}"
           echo "--- بعد السحب ---"
           ls -laR kaggle/_push | head -40
 
