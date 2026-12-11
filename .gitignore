@@ -1,15 +1,15 @@
+# بيئة بايثون
+.venv/
 __pycache__/
 *.pyc
-.venv/
-data/
-config.toml
+
+# مخرجات التشغيل (الفيديو النهائي يُرفع كـartifact، لا يُحفظ في git)
+outputs/
+# مجلد النواة يُبنى وقت الدفع ويُرفع مع النواة نفسها. تخزينه في git كان سبب
+# أسوأ عيب عندنا: queue.json قديم (هيكل فارغ) قرأته النواة فرندرت مهمة wanGP
+# الافتراضية (ماموث) بدل إعلاننا. لا نُبقيه في git أبداً.
 kaggle/_push/
-.pytest_cache/
-reference/source/*
-!reference/source/اقرأني.md
-reference/frames/
-reference/faces/
-reference/_motion/
-storage/
-output/
-*.log
+kaggle/*/__pycache__/
+
+# صور المنتج الشخصية الكبيرة: تُرفع عبر git إن كانت هي مدخل الإعلان
+products/*.psd

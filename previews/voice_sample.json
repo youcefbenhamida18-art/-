@@ -1,0 +1,11 @@
+{
+  "source": "edge:ar-DZ-IsmaelNeural",
+  "algerian": true,
+  "note": "صوت جزائري عصبي (Azure ar-DZ عبر edge) — ar-DZ-IsmaelNeural",
+  "voices_ar_dz": [
+    "ar-DZ-AminaNeural",
+    "ar-DZ-IsmaelNeural"
+  ],
+  "seconds": 15.36,
+  "text": "واش راك تشوف؟ هادي حاجة جديدة، خلاص. خفيفة، نظيفة، وتخدم معاك وين ما رحت. اطلبو اليوم، والفرق بانو من أول استعمال."
+}
