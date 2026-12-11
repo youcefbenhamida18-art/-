@@ -30,8 +30,11 @@ WORK = ROOT / "kaggle" / "_push"
 # الواقعية للمنتج (دوران/اقتراب) بلا تشويه.
 DEFAULTS = {
     "resolution": "832x480",       # 480p: أسرع، ثم نرفع الدقة في المونتاج
-    "video_length": 81,            # 81 إطاراً @ 16fps ≈ 5 ثوان
-    "num_inference_steps": 30,
+    # 49 إطاراً @16fps ≈ 3 ثوان لكل مقطع. كان 81 إطاراً/30 خطوة = ~5 ثوان،
+    # وهو ثقيل جداً على T4 واحدة: ستة مقاطع قد تتجاوز ساعتين. الإعلان قصير
+    # اللقطات أصلاً (crossfade 0.4s)، 3 ثوان تكفي للحركة بلا إطالة مملة.
+    "video_length": 49,
+    "num_inference_steps": 24,
     "guidance_scale": 3.5,
     "guidance2_scale": 3.5,
     "flow_shift": 5.0,
@@ -171,24 +174,50 @@ def status(username: str, kernel_slug: str) -> str:
     return kaggle("kernels", "status", f"{username}/{kernel_slug}")
 
 
+class KernelQueued(RuntimeError):
+    """النواة لم تحصل على GPU: بقيت في الطابور حتى انتهت المهلة.
+
+    حدث فعلاً: انتظرنا 290 دقيقة وكل الحالات `KernelWorkerStatus.QUEUED` — أي
+    أن Kaggle لم يمنح الجهاز أصلاً. هذا ليس خطأً في برنامجنا، والانتظار ساعات
+    عليه إهدار: نفشل بسرعة وبرسالة صريحة.
+    """
+
+
 def wait(username: str, kernel_slug: str, *, poll: int = 60,
-         limit_s: int = 9 * 3600) -> str:
-    """ينتظر انتهاء النواة. يعيد الحالة النهائية أو يرفع عند تجاوز الحد."""
-    deadline = time.time() + limit_s
+         limit_s: int = 9 * 3600, queue_limit_s: int = 45 * 60) -> str:
+    """ينتظر انتهاء النواة. يفصل بين «في الطابور» و«تعمل» — الأول يُفشل سريعاً."""
+    started = time.time()
+    deadline = started + limit_s
+    running_since: float | None = None
     while time.time() < deadline:
         out = status(username, kernel_slug).strip().splitlines()[-1]
         print(out, flush=True)
-        if "complete" in out.lower() or "error" in out.lower() \
-                or "cancel" in out.lower():
+        low = out.lower()
+        if "complete" in low or "error" in low or "cancel" in low:
             return out
+        if "running" in low or "started" in low:
+            running_since = running_since or time.time()
+        elif running_since is None and time.time() - started > queue_limit_s:
+            raise KernelQueued(
+                f"بقيت النواة في الطابور {round((time.time() - started) / 60)} "
+                "دقيقة بلا GPU — الحصة الأسبوعية لـKaggle على الأرجح مستهلكة. "
+                "لن ننتظر أكثر: نكمل بلا مقاطع AI ونعلن ذلك.")
         time.sleep(poll)
-    raise RuntimeError("النواة تجاوزت مهلة الانتظار")
+    raise RuntimeError(f"النواة تجاوزت مهلة الانتظار ({limit_s // 60} دقيقة)")
 
 
 def fetch(username: str, kernel_slug: str, dest: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     kaggle("kernels", "output", f"{username}/{kernel_slug}", "-p", str(dest))
     return dest
+
+
+def report_queued(dest: Path, reason: str) -> None:
+    """يكتب تقريراً صريحاً: الرندر لم يبدأ لسبب خارج الكود."""
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "report.json").write_text(json.dumps({
+        "ok": False, "stage": "kaggle_queue_timeout", "reason": reason,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def main() -> int:
@@ -236,6 +265,10 @@ def main() -> int:
 
     try:
         state = wait(a.username, a.slug, limit_s=a.deadline_minutes * 60)
+    except KernelQueued as exc:
+        print(f"::error::{exc}", flush=True)
+        report_queued(Path(a.out), str(exc))
+        return 3
     except RuntimeError as exc:
         print(f"::warning::انتهت مهلة الانتظار ({exc}) — نكمل بلا فيديو AI.",
               flush=True)
